@@ -88,6 +88,11 @@ def kernel_instructions(*, r_available: bool, inventory: dict | None) -> list[st
     if inventory is None:
         return project_context
     project_context.append(
+        "If a required Python or R package is missing in a public project, call install_packages "
+        "instead of running pip/conda inside the kernel. Already-installed packages are skipped "
+        "automatically, and the kernel restarts after installation."
+    )
+    project_context.append(
         "Viewer sidecars (same run): for interactive figure sample picking, save a figure file and "
         "record normalized top-left coordinates with bq.figure_points(path, sample_ids, x, y)"
         + (" or bq_figure_points(path, sample_ids, x, y) in R." if r_available else ".")

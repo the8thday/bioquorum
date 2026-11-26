@@ -207,3 +207,5 @@ v0.8 的九项消融和六题确认支持保留证据绑定。其他机制的收
 输入区参照主流桌面 Agent 整理：问题框下方集中放置附件、研究模式（直接研究 / 先审计划 / 独立文献检索）、权限模式分级（`Ask` / `Auto` / `Full`）、模型与推理强度选择，Enter 发送、Shift+Enter 换行。推理强度写入 `turn_requested` v5，权限模式写入 `turn_requested` v6（工作台新建会话默认 `Auto`，自动放行 Public 项目的只读公共数据库与受控检索，不再频繁弹窗打断；原有本会话授权记录与重置收拢至会话 `⋯` 菜单），实际发送的强度记入 `model_call_started` v2 并在回答旁展示；会话级授权从 `permission_decided` 推出并可经 `session_permissions_reset` 随时重置，数据分级、沙箱隔离与项目显式撤销在任何模式下均不放宽。首页提供四类常见科研起点与最近会话，侧栏将新建会话置于顶部、项目配置收在底部，可信度标记按信任阶梯分色。[ADR-051](adr/051-composer-controls.md) · [ADR-052](adr/052-permission-modes.md)
 
 单条会话不做物理删除，以维护事件日志、分叉历史、研究线引用与费用审计的完整性；侧栏每条会话直接提供归档操作，底部提供默认折叠的已归档列表，支持只读查看与经 `session_unarchived` 随时恢复。[ADR-053](adr/053-session-archive-and-restore.md)
+
+kernel 沙箱保持断网不放宽；Public 项目缺少 Python 或 R 科学包时，经 `tools.invoke()` 受控工具 `install_packages` 在项目专属隔离环境（`.bq-env/` 或 `.pixi/`）中按需安装、自动跳过已安装包、更新环境锁哈希并重启会话 kernel。项目环境随项目目录移入回收站或清理，全局下载缓存跨项目复用。[ADR-054](adr/054-isolated-package-install.md)

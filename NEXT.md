@@ -5,6 +5,11 @@
 
 ## 当前交接
 
+2026-11-26，完成受控项目隔离环境装包工具 `install_packages`（[ADR-054](docs/adr/054-isolated-package-install.md)）：
+- 新增 `tools/builtin/packages.py` 并注册进 `BUILTIN_TOOLS`：`permission=NETWORK`、`classification_floor=PUBLIC`、`output_trust=UNTRUSTED`，严格白名单校验包名（拒绝 URL、路径与参数注入）。
+- 项目内自动查重（按 PEP 503 / R 包名归一化），已安装的包直接跳过不重装；Python 默认项目在 `<project>/.bq-env/` 下由 `uv` 管理隔离 venv 并写出 `requirements.lock`（SHA-256 记入 `env_lock_hash`），R 包及 pixi 项目由 `pixi` 管理 `.pixi/` 与 `pixi.lock`；底层全局下载缓存跨项目复用。
+- 安装完成后自动更新 `ctx.env_lock_hash` 并经 `KernelManager.replace_factory()` 重启会话 kernel；`.bq-env/` 挂载为沙箱只读目录，随项目目录移入回收站或清理，不残留孤儿环境。
+
 2026-11-26，完成会话归档与恢复（[ADR-053](docs/adr/053-session-archive-and-restore.md)）：
 - 后端：单条会话不做物理删除以保护事件不可变性、分叉血缘、研究线引用及费用/审计记录；`core/events.py` 新增 `session_unarchived` 事件（同步更新 `docs/ARCHITECTURE.md` §5.3），`storage/projections/handlers.py` 恢复会话投影为 `active`；`application/controls.py` 按最近归档/恢复事件判定状态并提供幂等 `unarchive()` 与 `archived_sessions()`；`application/record.py` 快照返回 `archived` 字段；`server/app.py` 在 `GET /api/sessions` 新增 `archived_sessions` 并提供 `POST /api/sessions/{sid}/unarchive`。
 - 前端：`web/src/SessionSearch.tsx` 在侧栏会话列表每行右侧提供统一的 `⋮` 操作菜单（`Rename`、`Copy link`、`Archive` / 已归档项为 `Restore`、`Copy link`），并在列表底部增加默认折叠的 `Archived (N)` 分组；`web/src/App.tsx` 支持打开已归档会话并在顶部显示归档提示条与恢复按钮，同时隐藏已归档会话的提问输入框。已重建随包前端并补充前后端单测。

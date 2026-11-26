@@ -589,3 +589,4 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 | 051 | [输入区的模型、推理强度与权限控制](adr/051-composer-controls.md) |
 | 052 | [输入区权限模式分级（Ask / Auto / Full）与授权记录收拢](adr/052-permission-modes.md) |
 | 053 | [会话归档与恢复（不做单条会话物理删除）](adr/053-session-archive-and-restore.md) |
+| 054 | [受控的项目隔离环境装包（`install_packages`）](adr/054-isolated-package-install.md) |

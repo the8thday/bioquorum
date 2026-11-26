@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Generic
@@ -31,6 +32,7 @@ class ToolContext(Generic[SessionId]):
     verification_run: bool = False
     workdir: Path = field(default_factory=Path.cwd)
     actor: Actor = Actor.AGENT
+    on_environment_changed: Callable[[], Awaitable[None]] | None = None
     # Set by invoke() for the duration of one call:
     call_id: str = ""
     requested_event_id: str | None = None

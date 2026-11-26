@@ -8,19 +8,31 @@ from pathlib import Path
 
 from bioquorum.core.hashing import env_lock_hash
 from bioquorum.runtime.r_environment import r_spec_path
+from bioquorum.tools.builtin.packages import PROJECT_ENV_DIR, project_env_lock, project_env_python
 
 
-def project_environment(root: Path, *, use_pixi: bool) -> tuple[Path | None, str | None]:
-    if not use_pixi:
-        return None, None
+def _pixi_env(root: Path) -> tuple[Path | None, str | None]:
     lock = root / "pixi.lock"
     prefix = root / ".pixi" / "envs" / "default"
     python = next((p for p in (prefix / "bin/python", prefix / "python.exe") if p.is_file()), None)
-    if not lock.is_file() or python is None:
-        raise ValueError(
-            "The locked pixi environment is missing. Provision it with pixi install --locked."
-        )
-    return python, env_lock_hash(lock.read_bytes())
+    if lock.is_file() and python is not None:
+        return python, env_lock_hash(lock.read_bytes())
+    return None, None
+
+
+def project_environment(root: Path, *, use_pixi: bool) -> tuple[Path | None, str | None]:
+    if use_pixi:
+        python, lock = _pixi_env(root)
+        if python is None or lock is None:
+            raise ValueError(
+                "The locked pixi environment is missing. Provision it with pixi install --locked."
+            )
+        return python, lock
+    # Auto-detect project-isolated Python environment provisioned via install_packages (ADR-054).
+    env_py = project_env_python(root)
+    if env_py is not None:
+        return env_py, project_env_lock(root)
+    return None, None
 
 
 def package_inventory(root: Path, *, use_pixi: bool) -> dict:
@@ -32,14 +44,18 @@ def package_inventory(root: Path, *, use_pixi: bool) -> dict:
         _, lock = project_environment(root, use_pixi=use_pixi)
     except ValueError:
         python_available = False
+    using_bq_env = not use_pixi and project_env_python(root) is not None
     packages = []
     if python_available:
-        paths = [*prefix.glob("lib/python*/site-packages"), prefix / "Lib/site-packages"]
-        dists = (
-            metadata.distributions(path=[str(p) for p in paths])
-            if use_pixi
-            else metadata.distributions()
-        )
+        if use_pixi:
+            paths = [*prefix.glob("lib/python*/site-packages"), prefix / "Lib/site-packages"]
+            dists = metadata.distributions(path=[str(p) for p in paths])
+        elif using_bq_env:
+            env_dir = root / PROJECT_ENV_DIR
+            paths = [*env_dir.glob("lib/python*/site-packages"), env_dir / "Lib/site-packages"]
+            dists = metadata.distributions(path=[str(p) for p in paths])
+        else:
+            dists = metadata.distributions()
         packages = sorted({(d.metadata["Name"], d.version) for d in dists if d.metadata["Name"]})
     r_ready = bool(use_pixi and lock and r_spec_path(prefix))
     r_packages = []

@@ -90,6 +90,12 @@ class KernelManager:
             await kernel.shutdown()
         self._kernels.clear()
 
+    async def replace_factory(self, factory: KernelFactory) -> None:
+        """Swap the kernel factory (e.g. after package installation) and shut down stale kernels."""
+        async with self._starting:
+            await self.shutdown_all()
+            self._factory = factory
+
 
 class SessionKernels:
     """Own the per-session managers between workbench turns in this process."""

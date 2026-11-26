@@ -393,7 +393,8 @@ class Workspace:
         own state (event log, CAS) or the files that decide what runs outside the sandbox
         next time (MCP server commands in the config, git hooks)."""
         protected = [
-            self.root / name for name in (CONFIG_FILE, ".git", ".pixi", "pixi.toml", "pixi.lock")
+            self.root / name
+            for name in (CONFIG_FILE, ".git", ".bq-env", ".pixi", "pixi.toml", "pixi.lock")
         ]
         macos = self.config.get("kernel", {}).get("macos_sandbox", False)
         if type(macos) is not bool:
@@ -594,6 +595,7 @@ def tool_context(
     """``env_lock_hash`` describes a caller-supplied ``kernel_factory``; without one, the
     project's own environment and lock are used."""
     lock_hash = env_lock_hash
+    custom_factory = kernel_factory is not None
     if kernel_factory is None:
         python_executable, lock_hash = project_environment(
             ws.root, use_pixi=bool(ws.config.get("kernel", {}).get("pixi", False))
@@ -609,15 +611,37 @@ def tool_context(
             python_executable=python_executable,
             observe_lineage=bool(ws.config.get("kernel", {}).get("lineage", False)),
         )
-    return ToolContext(
+    manager = KernelManager(kernel_factory)
+    ctx = ToolContext(
         store=store,
         session_id=session_id,
         permissions=permissions,
         project_id=ws.project_id,
         classification=ws.classification,
         cas=ws.cas(),
-        kernels=KernelManager(kernel_factory),
+        kernels=manager,
         workdir=ws.root,
         env_lock_hash=lock_hash,
         outbound_proxy=ws.outbound_proxy(),
     )
+
+    if not custom_factory:
+
+        async def _refresh_environment() -> None:
+            new_py, new_lock = project_environment(
+                ws.root, use_pixi=bool(ws.config.get("kernel", {}).get("pixi", False))
+            )
+            ctx.env_lock_hash = new_lock
+            new_spec = ws.kernel_sandbox()
+            new_factory = jupyter_factory(
+                ws.root,
+                sandbox=new_spec,
+                require_isolation=ws.requires_sandbox(new_spec),
+                python_executable=new_py,
+                observe_lineage=bool(ws.config.get("kernel", {}).get("lineage", False)),
+            )
+            await ctx.require_kernels().replace_factory(new_factory)
+
+        ctx.on_environment_changed = _refresh_environment
+
+    return ctx
