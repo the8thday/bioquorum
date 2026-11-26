@@ -198,6 +198,15 @@ def _session_archived(conn: Connection, e: Event, p: ev.SessionArchived) -> None
     )
 
 
+@_on(ev.SessionUnarchived)
+def _session_unarchived(conn: Connection, e: Event, p: ev.SessionUnarchived) -> None:
+    conn.execute(
+        update(t.sessions)
+        .where(t.sessions.c.id == e.session_id)
+        .values(status=SessionStatus.ACTIVE.value)
+    )
+
+
 # ----------------------------------------------------------------- model calls & audit
 
 

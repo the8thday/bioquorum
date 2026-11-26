@@ -269,6 +269,11 @@ class SessionArchived(EventPayload):
     event_type: ClassVar[str] = "session_archived"
 
 
+@register
+class SessionUnarchived(EventPayload):
+    event_type: ClassVar[str] = "session_unarchived"
+
+
 # ----------------------------------------------------------------- conversation & model
 
 

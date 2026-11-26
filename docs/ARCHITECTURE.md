@@ -181,7 +181,7 @@ Event(
 | 研究线 | `program_created`, `program_updated`, `session_attached` |
 | 材料版本 | `material_registered`, `material_superseded`, `material_withdrawn` |
 | 项目笔记 | `project_note_saved`, `project_note_drafted` |
-| 会话 | `session_created`, `session_forked`, `session_title_set`, `session_archived` |
+| 会话 | `session_created`, `session_forked`, `session_title_set`, `session_archived`, `session_unarchived` |
 | 对话 | `user_message`, `assistant_message` |
 | 模型 | `model_call_started`, `model_call_finished`, `model_call_failed`, `model_evaluated`, `model_route_fallback` |
 | 工具 | `tool_call_requested`, `tool_call_finished`, `tool_call_failed` |
@@ -588,3 +588,4 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 | 050 | [Public 项目的内置研究数据库](adr/050-public-research-default.md) |
 | 051 | [输入区的模型、推理强度与权限控制](adr/051-composer-controls.md) |
 | 052 | [输入区权限模式分级（Ask / Auto / Full）与授权记录收拢](adr/052-permission-modes.md) |
+| 053 | [会话归档与恢复（不做单条会话物理删除）](adr/053-session-archive-and-restore.md) |

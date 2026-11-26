@@ -291,6 +291,7 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
                 "kernel_notice": kernel_notice(),
                 "classification": controls.ws.classification.value,
                 "sessions": controls.sessions(request.query_params.get("q", "")),
+                "archived_sessions": controls.archived_sessions(request.query_params.get("q", "")),
                 "example": {"question": demo.QUESTION, "steps": demo.STEPS}
                 if controls.demo
                 else None,
@@ -306,6 +307,10 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
     async def archive(request: Request) -> Response:
         controls.archive(_sid(request))
         await controls.session_kernels.release(_sid(request))
+        return Response(status_code=204)
+
+    async def unarchive(request: Request) -> Response:
+        controls.unarchive(_sid(request))
         return Response(status_code=204)
 
     async def read(request: Request) -> Response:
@@ -793,6 +798,7 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
             Route(session, read),
             Route(session + "/title", rename, methods=["POST"]),
             Route(session + "/archive", archive, methods=["POST"]),
+            Route(session + "/unarchive", unarchive, methods=["POST"]),
             Route(session + "/context", context_info, methods=["GET", "POST"]),
             Route(session + "/usage", usage_report),
             Route(session + "/audit", audit_history),

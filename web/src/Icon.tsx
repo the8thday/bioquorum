@@ -19,6 +19,8 @@ const paths = {
   gear: "m10 3 4 0 .7 2.3 2 .9 2.3-.6 2 3.4-1.7 1.8v2.4l1.7 1.8-2 3.4-2.3-.6-2 .9L14 21h-4l-.7-2.3-2-.9-2.3.6-2-3.4 1.7-1.8v-2.4L3 9l2-3.4 2.3.6 2-.9z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
   paperclip: "m8 13 7-7a3 3 0 0 1 4 4l-9 9a5 5 0 0 1-7-7l9-9 M6.5 14.5l8-8",
   more: "M5 12h.02 M12 12h.02 M19 12h.02",
+  moreVertical: "M12 5h.02 M12 12h.02 M12 19h.02",
+  copy: "M9 9h10v10H9z M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1",
   arrow: "M5 12h14 M13 6l6 6-6 6",
   send: "M12 19V5 M6 11l6-6 6 6",
   stop: "M6 6h12v12H6z",
@@ -29,8 +31,10 @@ const paths = {
   chevron: "m8 10 4 4 4-4",
   download: "M12 4v11 M7 10l5 5 5-5 M5 19h14",
   search: "M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0z M15 15l5 5",
+  archive: "M3 5h18v4H3z M5 9v10h14V9 M10 13h4",
+  restore: "M3 12a9 9 0 1 0 3-6.7L3 8 M3 3v5h5",
 };
 export function Icon({name}: {name: keyof typeof paths}) {
   return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth={name === "more" ? 3.5 : 1.65} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>;
+    strokeWidth={name === "more" || name === "moreVertical" ? 3.5 : 1.65} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>;
 }

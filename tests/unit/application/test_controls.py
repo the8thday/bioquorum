@@ -258,9 +258,22 @@ async def test_session_search_rename_archive_and_rebuild(tmp_path):
     controls.archive(sid)
     rebuild(controls.store.db)
     assert [r["id"] for r in controls.sessions()] == [child]
+    assert [r["id"] for r in controls.archived_sessions()] == [sid]
+    assert [r["id"] for r in controls.archived_sessions("revised")] == [sid]
     assert [e.type for e in controls.require_session(sid)].count("session_archived") == 1
     with pytest.raises(ConflictError):
         controls.submit(sid, "Late edit")
+    controls.unarchive(sid)
+    controls.unarchive(sid)
+    rebuild(controls.store.db)
+    assert {r["id"] for r in controls.sessions()} == {sid, child}
+    assert controls.archived_sessions() == []
+    assert [e.type for e in controls.require_session(sid)].count("session_unarchived") == 1
+    controls.rename(sid, "Restored")
+    controls.archive(sid)
+    rebuild(controls.store.db)
+    assert [r["id"] for r in controls.sessions()] == [child]
+    assert [r["id"] for r in controls.archived_sessions()] == [sid]
 
 
 async def test_turn_model_selection_survives_a_pending_plan_and_rejects_disallowed(tmp_path):

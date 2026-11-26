@@ -16,6 +16,7 @@ export interface Project {
   project_permissions?: {permission: string; target: string; scope: string}[];
   kernel_notice: string;
   sessions: {id: string; title: string}[];
+  archived_sessions?: {id: string; title: string}[];
   example: {question: string; steps: string[]} | null;
 }
 
@@ -84,6 +85,7 @@ export type Verification =
       comparisons: Comparison[]; note?: string}};
 
 export interface Snapshot {
+  archived?: boolean;
   has_earlier?:boolean;first_seq?:number;
   plan_draft?: {question:string;model:string;steps:string[]}|null;
   disconnected?: string[];

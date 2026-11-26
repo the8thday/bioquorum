@@ -81,10 +81,7 @@ class ResearchControls:
         self.tasks: dict[str, LiveTurn] = {}
         self.reviewing = False
 
-    def sessions(self, query: str = "") -> list[dict]:
-        rows = [
-            r for r in self.store.list_sessions(self.ws.project_id) if r["status"] != "archived"
-        ]
+    def _filter_sessions(self, rows: list[dict], query: str = "") -> list[dict]:
         term = query.strip().casefold()
         if not term:
             return rows
@@ -103,6 +100,18 @@ class ResearchControls:
 
         return [row for row in rows if term in row["title"].casefold() or matches(row["id"])]
 
+    def sessions(self, query: str = "") -> list[dict]:
+        rows = [
+            r for r in self.store.list_sessions(self.ws.project_id) if r["status"] != "archived"
+        ]
+        return self._filter_sessions(rows, query)
+
+    def archived_sessions(self, query: str = "") -> list[dict]:
+        rows = [
+            r for r in self.store.list_sessions(self.ws.project_id) if r["status"] == "archived"
+        ]
+        return self._filter_sessions(rows, query)
+
     def rename(self, sid: str, title: str) -> None:
         events = self.require_active_session(sid)
         title = redact(title.strip())
@@ -112,16 +121,22 @@ class ResearchControls:
 
     def archive(self, sid: str) -> None:
         events = self.require_session(sid)
-        if any(e.type == ev.SessionArchived.event_type for e in events):
+        if is_archived(events):
             return
         self.ensure_idle()
         if self.pending(events):
             raise ConflictError("Decide the pending plan before archiving")
         self._append(sid, ev.SessionArchived(), Actor.USER, events[-1].id)
 
+    def unarchive(self, sid: str) -> None:
+        events = self.require_session(sid)
+        if not is_archived(events):
+            return
+        self._append(sid, ev.SessionUnarchived(), Actor.USER, events[-1].id)
+
     def require_active_session(self, sid: str) -> list[ev.Event]:
         events = self.require_session(sid)
-        if any(e.type == ev.SessionArchived.event_type for e in events):
+        if is_archived(events):
             raise ConflictError("Session is archived")
         return events
 
@@ -868,3 +883,13 @@ class ResearchControls:
                     causation_id=start,
                     skip_reason=reason,
                 )
+
+
+def is_archived(events: list[ev.Event]) -> bool:
+    """Return True when the latest archive lifecycle event marks the session archived."""
+    for event in reversed(events):
+        if event.type == ev.SessionArchived.event_type:
+            return True
+        if event.type == ev.SessionUnarchived.event_type:
+            return False
+    return False

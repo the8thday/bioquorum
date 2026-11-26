@@ -5,6 +5,10 @@
 
 ## 当前交接
 
+2026-11-26，完成会话归档与恢复（[ADR-053](docs/adr/053-session-archive-and-restore.md)）：
+- 后端：单条会话不做物理删除以保护事件不可变性、分叉血缘、研究线引用及费用/审计记录；`core/events.py` 新增 `session_unarchived` 事件（同步更新 `docs/ARCHITECTURE.md` §5.3），`storage/projections/handlers.py` 恢复会话投影为 `active`；`application/controls.py` 按最近归档/恢复事件判定状态并提供幂等 `unarchive()` 与 `archived_sessions()`；`application/record.py` 快照返回 `archived` 字段；`server/app.py` 在 `GET /api/sessions` 新增 `archived_sessions` 并提供 `POST /api/sessions/{sid}/unarchive`。
+- 前端：`web/src/SessionSearch.tsx` 在侧栏会话列表每行右侧提供统一的 `⋮` 操作菜单（`Rename`、`Copy link`、`Archive` / 已归档项为 `Restore`、`Copy link`），并在列表底部增加默认折叠的 `Archived (N)` 分组；`web/src/App.tsx` 支持打开已归档会话并在顶部显示归档提示条与恢复按钮，同时隐藏已归档会话的提问输入框。已重建随包前端并补充前后端单测。
+
 2026-11-25，完成输入区分级权限模式选择器与会话权限记录归位（[ADR-052](docs/adr/052-permission-modes.md)）：
 - 后端：`core/events.py` 升级 `turn_requested` 至 v6（新增 `permission_mode: "ask" | "auto" | "full" | None`，兼容旧事件），`policy/permissions.py` 支持显式 `revoke()` 优先拦截通配授权，`application/controls.py` 按模式构造每轮权限策略（`ask` 逐项询问；`auto` 在 `public` 项目自动允许只读公共数据库与网络查询、并在计划外操作/写操作时仍询问；`full` 自动允许所有受支持工具）且始终不可绕过数据分级、内核沙箱、下载 IP 绑定与项目显式撤销。
 - 前端：`web/src/Composer.tsx` 将底部栏原有的只读 `Permissions` 浮层替换为紧凑的 `Permission mode` 分级选择器（`Ask` / `Auto` / `Full access`，默认 `Auto` 并沿用会话上一轮模式）；`web/src/App.tsx` 将完整的会话权限记录、项目默认授权与 `Reset session grants` 移入会话标题右侧的隐藏操作菜单（`⋯` → `Permissions`）。已重建随包前端并补充前后端单测（后端 653 项、前端 27 项、9 条导入契约、Ruff、Pyright 全部通过）。

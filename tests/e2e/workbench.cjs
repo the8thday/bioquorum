@@ -422,10 +422,11 @@ async function verifyConversation(page) {
       const other = await page.request.post(new URL(path+"api/sessions",currentURL).href, {data:{title:"Other session"},headers:{Origin:new URL(currentURL).origin}});
       assert.ok(other.ok());
       await page.reload();
-      await page.getByRole("button",{name:"Rename Other session",exact:true}).click();
+      await page.getByRole("button",{name:"Session actions for Other session",exact:true}).click();
+      await page.getByRole("menuitem",{name:"Rename",exact:true}).click();
       await page.getByLabel("Session title").fill("Renamed from rail");
       await page.getByRole("button",{name:"Save name",exact:true}).click();
-      await page.getByRole("button",{name:"Rename Renamed from rail",exact:true}).waitFor();
+      await page.getByRole("button",{name:"Session actions for Renamed from rail",exact:true}).waitFor();
       assert.equal(page.url(),currentURL);
       await page.getByRole("heading",{name:"Local session"}).waitFor();
       const projectSettings = page.getByRole("button", {name:"Project settings", exact:true});

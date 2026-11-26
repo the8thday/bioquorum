@@ -72,9 +72,23 @@ input[type=checkbox] { accent-color:var(--accent); }
 #sessions button span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 #sessions button[aria-current] { background:#e7e4f4;color:#433384;font-weight:600; }
 .session-entry { display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center; }
-#sessions .session-rename { padding:6px;color:var(--muted); }
-@media (hover:hover) { .session-entry:not(:hover):not(:focus-within) .session-rename { opacity:0; } }
-#sessions button svg { width:15px; }
+.session-row-actions { display:inline-flex;align-items:center;gap:1px; }
+#sessions .session-rename,#sessions .session-menu-trigger,.archived-sessions .session-menu-trigger { padding:6px;color:var(--muted);border-radius:7px; }
+#sessions .session-rename:hover,#sessions .session-menu-trigger:hover,.archived-sessions .session-menu-trigger:hover,.session-entry.menu-open .session-menu-trigger { background:var(--wash);color:var(--ink); }
+@media (hover:hover) { .session-entry:not(:hover):not(:focus-within):not(.menu-open) .session-row-actions,.session-entry:not(:hover):not(:focus-within):not(.menu-open) .session-menu-trigger { opacity:0; } }
+#sessions button svg,.archived-sessions button svg { width:15px; }
+.session-context-menu { position:fixed;z-index:30;min-width:176px;padding:6px;display:grid;gap:2px;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 10px 30px #22233b1f; }
+.session-context-menu button { display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:8px;background:transparent;font-size:.86rem;font-weight:500;color:var(--ink);text-align:left; }
+.session-context-menu button:hover { background:var(--wash); }
+.session-context-menu button svg { width:16px;height:16px;color:var(--muted); }
+.session-context-menu hr { border:0;border-top:1px solid var(--line);margin:4px 6px; }
+.archived-sessions { margin-top:4px;border-top:1px solid var(--line);padding-top:8px; }
+.archived-sessions summary { font-size:.78rem;font-weight:600;color:var(--muted);padding:4px 6px;user-select:none; }
+.archived-sessions nav { display:grid;gap:2px;margin-top:4px; }
+.archived-sessions button { background:transparent;border:0;justify-content:flex-start;text-align:left;padding:7px 9px;font-size:.82rem;font-weight:450;color:var(--muted); }
+.archived-sessions button span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.archived-sessions button[aria-current] { background:#e7e4f4;color:#433384;font-weight:600; }
+.archived-banner { display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--rail);font-size:.86rem;color:var(--muted); }
 .settings-link { color:var(--muted);margin-top:auto; }
 .empty-note,.muted { color:var(--muted);font-size:.83rem; }
 .empty-note:empty,#message:empty,#progress:empty,#controls:empty { display:none; }

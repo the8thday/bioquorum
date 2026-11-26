@@ -29,7 +29,7 @@ import { Materials } from "./Materials";
 import type { Section } from "./Extensions";
 import plate from "./radiolaria.webp";
 
-type Modal = {kind: "inbox" | "tasks" | "new" | "fork" | "archive" | "usage" | "context" | "permissions" | "research-tools" | "model-settings" | "chat-settings"} | {kind:"settings"; section?:SettingsSection} | {kind:"rename"; id:string; title:string} | {kind:"preferences"; section:Section} | {kind: "audit"; data: Audit} | {kind: "note"; data: Note}
+type Modal = {kind: "inbox" | "tasks" | "new" | "fork" | "usage" | "context" | "permissions" | "research-tools" | "model-settings" | "chat-settings"} | {kind:"settings"; section?:SettingsSection} | {kind:"rename" | "archive"; id:string; title:string} | {kind:"preferences"; section:Section} | {kind: "audit"; data: Audit} | {kind: "note"; data: Note}
   | {kind: "evidence"; claimIds:string[]; item: TurnRef; data: Awaited<ReturnType<typeof readEvidence>>}
   | {kind: "replication"; path: string; estimate: Estimate};
 
@@ -90,7 +90,8 @@ export function App() {
       setPrefs(settings);
       const wanted = new URL(location.href).searchParams.get("session");
       const home = new URL(location.href).searchParams.get("home") === "1";
-      const id = home ? "" : project.sessions.find(s => s.id === wanted)?.id ?? project.sessions[0]?.id ?? "";
+      const all = [...project.sessions, ...(project.archived_sessions ?? [])];
+      const id = home ? "" : all.find(s => s.id === wanted)?.id ?? project.sessions[0]?.id ?? "";
       updateURL(id,home); setSelection({id, project, fill: false});
     }).catch(e => { if (!controller.signal.aborted) setError(errorMessage(e)); });
     return () => controller.abort();
@@ -100,7 +101,8 @@ export function App() {
     const project = await request<Project>("/api/sessions");
     if (version !== navigation.current) return;
     if (!id && !home) id = project.sessions[0]?.id ?? "";
-    if (id && !project.sessions.some(s => s.id === id)) throw new Error("Session not found");
+    const all = [...project.sessions, ...(project.archived_sessions ?? [])];
+    if (id && !all.some(s => s.id === id)) throw new Error("Session not found");
     updateURL(id,home,leaveLine); setSelection({id, project, fill, draft});
     requestAnimationFrame(() => document.getElementById("session-name")?.focus());
   }
@@ -203,12 +205,19 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
     if (record.last_permission_mode) setPermissionMode(record.last_permission_mode);
   }, [record]);
   const [preset, setPreset] = useState(Number(fill));
-  const title = project.sessions.find(s => s.id === id)?.title ?? "Start a research session";
+  const allSessions = [...project.sessions, ...(project.archived_sessions ?? [])];
+  const title = allSessions.find(s => s.id === id)?.title ?? "Start a research session";
+  const isArchived = Boolean(id && (record?.archived || project.archived_sessions?.some(s => s.id === id)));
   const running = record?.turns.some(t => t.seq >= 0 && t.status === "running");
   const awaitingPermission = !!record?.permissions.length;
   const executing = !!running && !awaitingPermission && connection === "Connected";
   const close = () => setModal(null);
   const report = (e: unknown) => setMessage(<span className="error">{errorMessage(e)}</span>);
+  async function restoreSession(sid: string) {
+    await request(sessionPath(sid) + "/unarchive", {});
+    await select(id, false, !id);
+    if (sid === id) await refresh();
+  }
   function attach(p:Product) {
     if (!attachments.some(a => a.id===p.id) && attachments.length >= 8) {setMessage("Attach at most eight files per question."); return;}
     setAttachments(old => old.some(a => a.id===p.id) ? old : [...old,p]);
@@ -405,9 +414,12 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
         <button className="rail-action" title="Research tasks" onClick={()=>{setNavOpen(false);setModal({kind:"tasks"});}}><Icon name="Activity"/><span>Research tasks</span></button></nav>
       <Projects actions={projectActions} name={project.project} settings={()=>setModal({kind:"settings"})}/>
       <div className="session-header"><h2 id="sessions-heading" tabIndex={-1}>Sessions</h2></div>
-      <SessionSearch project={project} selected={materials ? "" : id} rename={(sid,name)=>setModal({kind:"rename",id:sid,title:name})} open={sid => {
-        showMaterials(false);select(sid).then(()=>{if(sid===id) return refresh();}).catch(report);
-      }}/>
+      <SessionSearch project={project} selected={materials ? "" : id} rename={(sid,name)=>setModal({kind:"rename",id:sid,title:name})}
+        archive={(sid,name)=>setModal({kind:"archive",id:sid,title:name})}
+        restore={sid => { void restoreSession(sid).catch(report); }}
+        open={sid => {
+          showMaterials(false);select(sid).then(()=>{if(sid===id) return refresh();}).catch(report);
+        }}/>
       <div className="sidebar-footer">
         <button className="rail-action" title="Skills" onClick={()=>preferences("Skills")}><Icon name="skills"/><span>Skills</span></button>
         <button className="rail-action" title="MCP connectors" onClick={()=>preferences("MCP connectors")}><Icon name="plug"/><span>MCP connectors</span></button>
@@ -430,11 +442,16 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
       <button className="quiet" disabled={running || !record?.answers.length} onClick={() => exportBundle().catch(report)}>Export research bundle</button>
       <button className="quiet" onClick={() => setModal({kind: "context"})}>Model context</button>
       <button className="quiet" onClick={() => setModal({kind: "usage"})}>Model usage</button>
-      <button className="quiet" onClick={() => setModal({kind: "rename",id,title})}>Rename session</button>
-      <button className="quiet" disabled={!record || running || !!record.pending_plan}
-        onClick={() => setModal({kind: "archive"})}>Archive session</button>
+      <button className="quiet" disabled={isArchived} onClick={() => setModal({kind: "rename",id,title})}>Rename session</button>
+      {isArchived ? <button className="quiet" onClick={() => { void restoreSession(id).catch(report); }}>Restore session</button>
+        : <button className="quiet" disabled={!record || running || !!record.pending_plan}
+            onClick={() => setModal({kind: "archive", id, title})}>Archive session</button>}
       <button className="quiet" disabled={!record || running || !!record.pending_plan} onClick={() => setModal({kind: "fork"})}>Fork session</button>
     </div>}</div>}</div>
+    {isArchived && <div className="archived-banner" role="status">
+      <span>This session is archived. Its research record and evidence remain preserved.</span>
+      <button className="quiet" onClick={() => { void restoreSession(id).catch(report); }}>Restore session</button>
+    </div>}
     {home && !project.example && <details className="home-instructions"><summary>Project instructions</summary>
       {project.instructions && <p>{project.instructions}</p>}
       <button className="quiet" onClick={()=>setModal({kind:"settings"})}>{project.instructions ? "Edit instructions" : "Add instructions"}</button></details>}</header>
@@ -452,7 +469,7 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
     {(quote || (!project.example && !!id)) && !modal && <SelectedText add={quote ?? quoteText}/>}
     </div>
     <div className="compose-dock">
-    {(record || home && !project.example) && <Composer draftPlan={async q=>{
+    {((record && !isArchived) || home && !project.example) && <Composer draftPlan={async q=>{
       const session=id || await prepareSession(q);
       return request(sessionPath(session)+"/plan-draft",{question:q});
     }} initialDraft={quickDraft} executing={executing} connection={connection} upload={!project.example && <Upload base={base} resolveBase={home ? async()=>sessionPath(await prepareSession("")) : undefined}
@@ -511,11 +528,14 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
     }}/>}
     {modal?.kind === "usage" && <UsageDialog base={base} seq={record?.last_seq ?? 0} close={close}/>}
     {modal?.kind === "archive" && <Dialog id="archive-dialog" title="Archive session" close={close}>
-      <p>Remove this session from the list? Its research record will be preserved.</p>
+      <p>Archive <strong>{modal.title}</strong> and move it to the Archived list? Its research record and evidence will be preserved, and you can restore it anytime.</p>
       <div className="actions"><button className="quiet" onClick={close}>Cancel</button>
         <button className="primary" onClick={async () => {
-          try { await request(base + "/archive", {}); await select(""); }
-          catch (e) { close(); report(e); }
+          try {
+            await request(sessionPath(modal.id) + "/archive", {});
+            close();
+            await select(modal.id === id ? "" : id, false, modal.id !== id && !id);
+          } catch (e) { close(); report(e); }
         }}>Archive session</button></div></Dialog>}
     {modal?.kind === "evidence" && <EvidenceDialog claimIds={modal.claimIds} openFigure={hash=>{
       const file=products.find(p=>p.run===modal.item.id && p.hash===hash && p.preview==="figure");

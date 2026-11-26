@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from bioquorum.application.artifacts import catalog_records
-from bioquorum.application.controls import ResearchControls, session_grants
+from bioquorum.application.controls import ResearchControls, is_archived, session_grants
 from bioquorum.application.first_pass import HEADINGS, sections
 from bioquorum.application.onboarding import disconnected
 from bioquorum.application.program_lineage import review_state
@@ -332,6 +332,7 @@ def snapshot(controls: ResearchControls, sid: str, *, turn_limit: int | None = N
             )
         builder.observe(e, p)
     return {
+        "archived": is_archived(local),
         "last_seq": local[-1].seq,
         "has_earlier": has_earlier,
         "first_seq": first_seq,
