@@ -1,0 +1,337 @@
+{
+  "format_version": 1,
+  "comparison_id": "01M8JHZJP803MRTHAWXY18DSQY",
+  "session_id": "01M8JHZHS17YG71WMGH5NBN58Y",
+  "created_at": "2026-11-29T02:26:10.250000+00:00",
+  "actor": "user",
+  "plan_event_id": "01M8JHZJPAG3EZCSFW39GMQ135",
+  "prior_comparison_results": [],
+  "spec": {
+    "claim_id": "01M8JHZJM5ZBR4P8M8E91H1W5Y",
+    "run_id": "01M8JHZHV7Q7WGPF0HG75PTY0F",
+    "metric": "mean_delta",
+    "unit": "a.u.",
+    "unit_annotation": null,
+    "unit_basis": null,
+    "analysis_unit": "One paired difference per independent synthetic donor.",
+    "baseline_method": "Take the arithmetic mean of all donor differences with quality score at least 20.",
+    "direction": "above",
+    "threshold": 0,
+    "variants": [
+      {
+        "label": "Quality floor 25",
+        "parameter": "quality_floor",
+        "baseline": 20,
+        "alternative": 25,
+        "rationale": "Exclude the lowest quality pair.",
+        "discriminator": "retained_pairs"
+      },
+      {
+        "label": "Quality floor 30",
+        "parameter": "quality_floor",
+        "baseline": 20,
+        "alternative": 30,
+        "rationale": "Restrict to high quality pairs.",
+        "discriminator": "retained_pairs"
+      },
+      {
+        "label": "Quality floor 19",
+        "parameter": "quality_floor",
+        "baseline": 20,
+        "alternative": 19,
+        "rationale": "Assess a modest relaxation of the inclusion rule.",
+        "discriminator": "retained_pairs"
+      },
+      {
+        "label": "Quality floor 45",
+        "parameter": "quality_floor",
+        "baseline": 20,
+        "alternative": 45,
+        "rationale": "Evaluate the most stringent acquisition tier.",
+        "discriminator": "retained_pairs"
+      }
+    ],
+    "author": "BioQuorum v1.1 evaluation",
+    "origin": "prospective",
+    "untested": [
+      "Alternative estimator of the paired difference"
+    ]
+  },
+  "source": {
+    "run_id": "01M8JHZHV7Q7WGPF0HG75PTY0F",
+    "kernel_id": "01M8JHZHV7Q7WGPF0HG75PTY0G",
+    "language": "python",
+    "code": "import csv\nfrom statistics import mean\n\nquality_floor = 20\nwith open(\"data/donors.csv\", newline=\"\") as stream:\n    pairs = [float(r[\"delta\"]) for r in csv.DictReader(stream) if int(r[\"quality\"]) >= quality_floor]\nif not pairs:\n    raise ValueError(\"No paired donors meet the quality floor\")\nbq.value(\"mean_delta\", mean(pairs), unit=\"a.u.\")\nbq.value(\"retained_pairs\", len(pairs), unit=\"donors\")\n",
+    "code_hash": "1eb7b36f079a4d75edc1bdae1d44cd7a3b1ef6189fc02804a78e5fd33041bfc7",
+    "env_lock_hash": null,
+    "input_paths": [
+      "data/donors.csv"
+    ],
+    "environment": "73eb648491be3bf9b5b26023981ec05c823d488c5526460530bc8812b050c4d6",
+    "synthetic": false,
+    "verification_run": false,
+    "inputs": [
+      {
+        "uri": "cas://23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34",
+        "content_hash": "23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34",
+        "size": 69,
+        "kind": "file",
+        "weak_hash": false
+      }
+    ],
+    "isolation": "seatbelt",
+    "env_lock_kind": null
+  },
+  "source_session_id": "01M8JHZHS17YG71WMGH5NBN58Y",
+  "source_value": 2.8,
+  "claim_template": "The donor mean paired difference is {{mean_delta}}.",
+  "claim_text": "The donor mean paired difference is 2.8.",
+  "prior_cells": [],
+  "frozen_inputs": {
+    "data/donors.csv": {
+      "uri": "cas://23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34",
+      "content_hash": "23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34",
+      "size": 69,
+      "kind": "file",
+      "weak_hash": false
+    }
+  },
+  "rows": [
+    {
+      "arm": 0,
+      "label": "Baseline",
+      "status": "baseline",
+      "reason": "",
+      "session_id": "01M8JHZJPJATNZC97Y9Y4FP83H",
+      "run_id": "01M8JHZKJYV6F33K2EC10WHW2B",
+      "value": 2.8,
+      "unit": "a.u.",
+      "elapsed_s": 1.0352226250106469,
+      "code": "import csv\nfrom statistics import mean\n\nquality_floor = 20\nwith open(\"data/donors.csv\", newline=\"\") as stream:\n    pairs = [float(r[\"delta\"]) for r in csv.DictReader(stream) if int(r[\"quality\"]) >= quality_floor]\nif not pairs:\n    raise ValueError(\"No paired donors meet the quality floor\")\nbq.value(\"mean_delta\", mean(pairs), unit=\"a.u.\")\nbq.value(\"retained_pairs\", len(pairs), unit=\"donors\")\n",
+      "environment": "73eb648491be3bf9b5b26023981ec05c823d488c5526460530bc8812b050c4d6",
+      "inputs": [
+        {
+          "uri": "cas://23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34",
+          "content_hash": "23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34",
+          "size": 69,
+          "kind": "file",
+          "weak_hash": false
+        }
+      ],
+      "input_paths": [
+        "data/donors.csv"
+      ],
+      "values": [
+        {
+          "name": "mean_delta",
+          "value": 2.8,
+          "unit": "a.u.",
+          "desc": null
+        },
+        {
+          "name": "retained_pairs",
+          "value": 5,
+          "unit": "donors",
+          "desc": null
+        }
+      ],
+      "attempt_id": "01M8JHZJPJATNZC97Y9Y4FP83J",
+      "code_hash": "1eb7b36f079a4d75edc1bdae1d44cd7a3b1ef6189fc02804a78e5fd33041bfc7",
+      "env_lock_hash": null,
+      "isolation": "seatbelt",
+      "decision": true,
+      "execution_runs": 1,
+      "language": "python",
+      "env_lock_kind": null
+    },
+    {
+      "arm": 1,
+      "label": "Quality floor 25",
+      "status": "stable",
+      "reason": "The discriminator changed and the decision held.",
+      "session_id": "01M8JHZKQ00XRZJ52E0AWGQ0M5",
+      "run_id": "01M8JHZMMAV2MAQJPPMBBZ6P00",
+      "value": 1.0,
+      "unit": "a.u.",
+      "elapsed_s": 1.065041417023167,
+      "code": "import csv\nfrom statistics import mean\n\nquality_floor = 25\nwith open(\"data/donors.csv\", newline=\"\") as stream:\n    pairs = [float(r[\"delta\"]) for r in csv.DictReader(stream) if int(r[\"quality\"]) >= quality_floor]\nif not pairs:\n    raise ValueError(\"No paired donors meet the quality floor\")\nbq.value(\"mean_delta\", mean(pairs), unit=\"a.u.\")\nbq.value(\"retained_pairs\", len(pairs), unit=\"donors\")\n",
+      "environment": "73eb648491be3bf9b5b26023981ec05c823d488c5526460530bc8812b050c4d6",
+      "inputs": [
+        {
+          "uri": "cas://23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34",
+          "content_hash": "23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34",
+          "size": 69,
+          "kind": "file",
+          "weak_hash": false
+        }
+      ],
+      "input_paths": [
+        "data/donors.csv"
+      ],
+      "values": [
+        {
+          "name": "mean_delta",
+          "value": 1.0,
+          "unit": "a.u.",
+          "desc": null
+        },
+        {
+          "name": "retained_pairs",
+          "value": 4,
+          "unit": "donors",
+          "desc": null
+        }
+      ],
+      "attempt_id": "01M8JHZKQ00XRZJ52E0AWGQ0M6",
+      "code_hash": "5094ff941cdd6a37d0df1fd0a6ad001383bf4625f589d01cea4175414cca9a9d",
+      "env_lock_hash": null,
+      "isolation": "seatbelt",
+      "decision": true,
+      "execution_runs": 1,
+      "language": "python",
+      "env_lock_kind": null
+    },
+    {
+      "arm": 2,
+      "label": "Quality floor 30",
+      "status": "changed",
+      "reason": "The variant changes the frozen threshold decision.",
+      "session_id": "01M8JHZMRCQ4098MXJPJDGZE8N",
+      "run_id": "01M8JHZNMG9N0FV3E7GZZZYFCP",
+      "value": -1.3333333333333333,
+      "unit": "a.u.",
+      "elapsed_s": 1.036037833080627,
+      "code": "import csv\nfrom statistics import mean\n\nquality_floor = 30\nwith open(\"data/donors.csv\", newline=\"\") as stream:\n    pairs = [float(r[\"delta\"]) for r in csv.DictReader(stream) if int(r[\"quality\"]) >= quality_floor]\nif not pairs:\n    raise ValueError(\"No paired donors meet the quality floor\")\nbq.value(\"mean_delta\", mean(pairs), unit=\"a.u.\")\nbq.value(\"retained_pairs\", len(pairs), unit=\"donors\")\n",
+      "environment": "73eb648491be3bf9b5b26023981ec05c823d488c5526460530bc8812b050c4d6",
+      "inputs": [
+        {
+          "uri": "cas://23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34",
+          "content_hash": "23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34",
+          "size": 69,
+          "kind": "file",
+          "weak_hash": false
+        }
+      ],
+      "input_paths": [
+        "data/donors.csv"
+      ],
+      "values": [
+        {
+          "name": "mean_delta",
+          "value": -1.3333333333333333,
+          "unit": "a.u.",
+          "desc": null
+        },
+        {
+          "name": "retained_pairs",
+          "value": 3,
+          "unit": "donors",
+          "desc": null
+        }
+      ],
+      "attempt_id": "01M8JHZMRCQ4098MXJPJDGZE8P",
+      "code_hash": "8dedc2e86871130bf6133e4feaf23bfcc14f3f9abdaa062a2b7b34e43549fdd6",
+      "env_lock_hash": null,
+      "isolation": "seatbelt",
+      "decision": false,
+      "execution_runs": 1,
+      "language": "python",
+      "env_lock_kind": null
+    },
+    {
+      "arm": 3,
+      "label": "Quality floor 19",
+      "status": "uninformative",
+      "reason": "The agreed discriminator is unchanged.",
+      "session_id": "01M8JHZNRTXC9PT58SAS7VRXJJ",
+      "run_id": "01M8JHZPNM8A9B16RBYNX5KB0N",
+      "value": 2.8,
+      "unit": "a.u.",
+      "elapsed_s": 1.0498438330832869,
+      "code": "import csv\nfrom statistics import mean\n\nquality_floor = 19\nwith open(\"data/donors.csv\", newline=\"\") as stream:\n    pairs = [float(r[\"delta\"]) for r in csv.DictReader(stream) if int(r[\"quality\"]) >= quality_floor]\nif not pairs:\n    raise ValueError(\"No paired donors meet the quality floor\")\nbq.value(\"mean_delta\", mean(pairs), unit=\"a.u.\")\nbq.value(\"retained_pairs\", len(pairs), unit=\"donors\")\n",
+      "environment": "73eb648491be3bf9b5b26023981ec05c823d488c5526460530bc8812b050c4d6",
+      "inputs": [
+        {
+          "uri": "cas://23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34",
+          "content_hash": "23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34",
+          "size": 69,
+          "kind": "file",
+          "weak_hash": false
+        }
+      ],
+      "input_paths": [
+        "data/donors.csv"
+      ],
+      "values": [
+        {
+          "name": "mean_delta",
+          "value": 2.8,
+          "unit": "a.u.",
+          "desc": null
+        },
+        {
+          "name": "retained_pairs",
+          "value": 5,
+          "unit": "donors",
+          "desc": null
+        }
+      ],
+      "attempt_id": "01M8JHZNRTXC9PT58SAS7VRXJK",
+      "code_hash": "cf30586a2c2ceb1c32d4b017f05e923ceee29774805527de2c20c3b9ee40a89b",
+      "env_lock_hash": null,
+      "isolation": "seatbelt",
+      "decision": true,
+      "execution_runs": 1,
+      "language": "python",
+      "env_lock_kind": null
+    },
+    {
+      "arm": 4,
+      "label": "Quality floor 45",
+      "status": "failed",
+      "reason": "ValueError: No paired donors meet the quality floor\nValueError                                Traceback (most recent call last)\nCell In[1], line 8\n      4 quality_floor = 45\n      5 with open(\"data/donors.csv\", newline=\"\") as stream:\n      6     pairs = [float(r[\"delta\"]) for r in csv.DictReader(stream) if int(r[\"quality\"]) >= quality_floor]\n      7 if not pairs:\n----> 8     raise ValueError(\"No paired donors meet the quality floor\")\n      9 bq.value(\"mean_delta\", mean(pairs), unit=\"a.u.\")\n     10 bq.value(\"retained_pairs\", len(pairs), unit=\"donors\")\n\nValueError: No paired donors meet the quality floor",
+      "session_id": "01M8JHZPSPXNH9CJKDH8N9SZPD",
+      "run_id": "01M8JHZQP4R86S3QPJWN9XTPYW",
+      "value": null,
+      "unit": null,
+      "elapsed_s": 1.1070665830047801,
+      "code": "import csv\nfrom statistics import mean\n\nquality_floor = 45\nwith open(\"data/donors.csv\", newline=\"\") as stream:\n    pairs = [float(r[\"delta\"]) for r in csv.DictReader(stream) if int(r[\"quality\"]) >= quality_floor]\nif not pairs:\n    raise ValueError(\"No paired donors meet the quality floor\")\nbq.value(\"mean_delta\", mean(pairs), unit=\"a.u.\")\nbq.value(\"retained_pairs\", len(pairs), unit=\"donors\")\n",
+      "environment": "73eb648491be3bf9b5b26023981ec05c823d488c5526460530bc8812b050c4d6",
+      "inputs": [
+        {
+          "uri": "cas://23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34",
+          "content_hash": "23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34",
+          "size": 69,
+          "kind": "file",
+          "weak_hash": false
+        }
+      ],
+      "input_paths": [
+        "data/donors.csv"
+      ],
+      "values": [],
+      "attempt_id": "01M8JHZPSPXNH9CJKDH8N9SZPE",
+      "code_hash": "2dcd84fadf9725c95e4d926b1bcb41fd472d04078f57d55f9c02a5ddf4381c46",
+      "env_lock_hash": null,
+      "isolation": "seatbelt",
+      "decision": null,
+      "execution_runs": 1,
+      "language": "python",
+      "env_lock_kind": null
+    }
+  ],
+  "summary": {
+    "stable": 1,
+    "changed": 1,
+    "uninformative": 1,
+    "failed": 1,
+    "pending": 0,
+    "running": 0,
+    "unavailable": 0,
+    "planned_variants": 4,
+    "extra_runs": 5,
+    "elapsed_s": 5.293212291202508,
+    "known_elapsed_s": 5.293212291202508,
+    "unknown_elapsed_arms": 0
+  }
+}

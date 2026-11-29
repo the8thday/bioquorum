@@ -11,6 +11,7 @@ from bioquorum.core import events as ev
 from bioquorum.core.enums import Actor
 from bioquorum.core.events import Event, EventPayload
 from bioquorum.storage import db as schema
+from bioquorum.storage.comparisons import validate_comparison
 from bioquorum.storage.db import Database
 from bioquorum.storage.projections import apply_all
 from bioquorum.storage.recompute import validate_change
@@ -84,6 +85,11 @@ class EventStore:
                     | ev.ProgramUpdated,
                 ):
                     validate_change(conn, payload, session_id, actor)
+                if isinstance(
+                    payload,
+                    ev.ComparisonPlanned | ev.ComparisonArmStarted | ev.ComparisonArmFinished,
+                ):
+                    validate_comparison(conn, payload, session_id, actor)
                 event = Event.build(
                     payload, session_id=session_id, seq=seq, actor=actor, causation_id=causation_id
                 )

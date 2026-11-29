@@ -1,0 +1,355 @@
+{
+  "format_version": 1,
+  "comparison_id": "01M8JHZ3SC7ZFJVG1ZYGKG2VTS",
+  "session_id": "01M8JHYVT22ACKHZ1NERP3Q6RS",
+  "created_at": "2026-11-29T02:25:54.992000+00:00",
+  "actor": "user",
+  "plan_event_id": "01M8JHZ3SGPK86V4S8V81MNKT9",
+  "prior_comparison_results": [],
+  "spec": {
+    "claim_id": "01M8JHZ24N0F9579HWGF0NNVDY",
+    "run_id": "01M8JHYW32QJ5PQZ3ZW93A90Y2",
+    "metric": "cells_after",
+    "unit": "barcodes",
+    "unit_annotation": null,
+    "unit_basis": null,
+    "analysis_unit": "Author-labelled singlet barcode, pooled across the two GSE96583 batch 2 libraries.",
+    "baseline_method": "Retain author singlets with at least 200 detected genes. Apply the 10 percent mitochondrial ceiling only in libraries with mitochondrial counts.",
+    "direction": "above",
+    "threshold": 4999.5,
+    "variants": [
+      {
+        "label": "Stricter detected-gene filter",
+        "parameter": "minimum_genes",
+        "baseline": 200,
+        "alternative": 800,
+        "rationale": "Challenge cell availability using the stricter threshold in the historical QC comparison.",
+        "discriminator": "retained_umi"
+      },
+      {
+        "label": "Lower mitochondrial ceiling",
+        "parameter": "mt_ceiling",
+        "baseline": 10,
+        "alternative": 5,
+        "rationale": "Test the stricter QC ceiling separately. Nested filters on the same barcodes imply equal total retained UMI identifies the same subset because every eligible barcode has positive counts.",
+        "discriminator": "retained_umi"
+      }
+    ],
+    "author": "BioQuorum v1.1 evaluation",
+    "origin": "backfilled",
+    "untested": [
+      "Intermediate gene cutoffs",
+      "Donor-balanced sampling and per-cell-type feasibility"
+    ]
+  },
+  "source": {
+    "run_id": "01M8JHYW32QJ5PQZ3ZW93A90Y2",
+    "kernel_id": "01M8JHYWDXQ2WVSQ25TX0HDK0Y",
+    "language": "python",
+    "code": "import gzip, tarfile\nfrom tarfile import TarFile\nimport numpy as np\nimport pandas as pd\nSAMPLES = (('GSM2560248', '2.1', 'ctrl'), ('GSM2560249', '2.2', 'stim'))\ndef read_sample(archive: TarFile, accession: str, matrix_id: str):\n    barcode_file = archive.extractfile(f\"{accession}_barcodes.tsv.gz\")\n    matrix_file = archive.extractfile(f\"{accession}_{matrix_id}.mtx.gz\")\n    if barcode_file is None or matrix_file is None:\n        raise ValueError(\"The GEO archive omitted a matrix or barcode file\")\n    with barcode_file as stored, gzip.open(stored, \"rt\") as stream:\n        barcodes = [line.rstrip() for line in stream]\n    with matrix_file as stored, gzip.open(stored, \"rt\") as stream:\n        matrix = np.loadtxt(stream, comments=\"%\", dtype=np.int32, ndmin=2)\n    genes, cells, nnz = matrix[0]\n    g, c, counts = matrix[1:].T\n    if (\n        cells != len(barcodes)\n        or nnz != len(counts)\n        or not len(counts)\n        or g.min() < 1\n        or g.max() > genes\n        or c.min() < 1\n        or c.max() > cells\n        or counts.min() <= 0\n    ):\n        raise ValueError(\"Invalid matrix dimensions, indices or counts\")\n    return barcodes, g - 1, c - 1, counts, genes\n\ndef author_barcodes(metadata: pd.DataFrame, barcodes: list[str], condition: str) -> list[str]:\n    keys = list(metadata.index[metadata[\"stim\"].eq(condition)])\n    mapping = {key.rsplit(\"-\", 1)[0]: key for key in keys}\n    raw = [key.rsplit(\"-\", 1)[0] for key in barcodes]\n    if len(mapping) != len(keys) or len(set(raw)) != len(raw) or not set(raw) <= mapping.keys():\n        raise ValueError(\"Raw barcode sequences do not map uniquely within the GEO library\")\n    return [mapping[key] for key in raw]\n\ndef align_metadata(metadata: pd.DataFrame, barcodes: list[str], condition: str) -> pd.DataFrame:\n    if (\n        not metadata.index.is_unique\n        or len(set(barcodes)) != len(barcodes)\n        or not pd.Index(barcodes).isin(metadata.index).all()\n    ):\n        raise ValueError(\"Cell barcode mapping was missing or duplicated\")\n    cells = metadata.loc[barcodes].copy()\n    if not cells[\"stim\"].eq(condition).all():\n        raise ValueError(\"Matrix condition disagrees with the author metadata\")\n    return cells\n\ndef mitochondrial_qc(counts, totals, eligible, ceiling):\n    fraction = 100 * counts / np.maximum(totals, 1)\n    detected = int(np.count_nonzero(counts))\n    passed = fraction < ceiling if detected else np.ones(len(counts), dtype=bool)\n    return (\n        passed,\n        fraction,\n        {\n            \"umi\": int(counts.sum()),\n            \"positive_cells\": detected,\n            \"excluded\": int(np.count_nonzero(eligible & ~passed)),\n        },\n    )\n\nminimum_genes = 200\nmt_ceiling = 10\ngenes = pd.read_csv(\"data/GSE96583_batch2.genes.tsv.gz\", sep=\"\\t\", header=None)\nmt = genes[1].str.startswith(\"MT-\", na=False).to_numpy()\nmetadata = pd.read_csv(\"data/GSE96583_batch2.total.tsne.df.tsv.gz\", sep=\"\\t\", index_col=0)\nretained = 0\nretained_umi = 0\nseen = set()\nwith tarfile.open(\"data/GSE96583_RAW.tar\") as archive:\n    for acc, matrix_id, condition in SAMPLES:\n        raw, gene, cell, counts, n_genes = read_sample(archive, acc, matrix_id)\n        if n_genes != len(mt):\n            raise ValueError(\"Feature list and matrix differ\")\n        keys = author_barcodes(metadata, raw, condition)\n        seen.update(keys)\n        info = align_metadata(metadata, keys, condition)\n        totals = np.bincount(cell, weights=counts, minlength=len(keys))\n        detected = np.bincount(cell, minlength=len(keys))\n        mt_counts = np.bincount(cell[mt[gene]], weights=counts[mt[gene]], minlength=len(keys))\n        eligible = (detected >= minimum_genes) & info[\"multiplets\"].eq(\"singlet\").to_numpy()\n        passed, _, report = mitochondrial_qc(mt_counts, totals, eligible, mt_ceiling)\n        retained += int(np.count_nonzero(eligible & passed))\n        retained_umi += int(totals[eligible & passed].sum())\n        bq.value(\"mt_umi_\" + condition, report[\"umi\"], unit=\"UMI\")\nif seen != set(metadata.index):\n    raise ValueError(\"Incomplete coverage of the annotated libraries\")\nbq.value(\"cells_after\", retained, unit=\"barcodes\")\nbq.value(\"retained_umi\", retained_umi, unit=\"UMI\")\n",
+    "code_hash": "d8ee998ab84038b6dd6a1cbcd5c8a3376d5ffde154ed3729d7b613170db4f950",
+    "env_lock_hash": null,
+    "input_paths": [
+      "data/GSE96583_RAW.tar",
+      "data/GSE96583_batch2.genes.tsv.gz",
+      "data/GSE96583_batch2.total.tsne.df.tsv.gz"
+    ],
+    "environment": "73eb648491be3bf9b5b26023981ec05c823d488c5526460530bc8812b050c4d6",
+    "synthetic": false,
+    "verification_run": false,
+    "inputs": [
+      {
+        "uri": "cas://e5d41a3248a813f99d68fd5c9eb9773de7f46a83680a67f4a02d683b8955fe80",
+        "content_hash": "e5d41a3248a813f99d68fd5c9eb9773de7f46a83680a67f4a02d683b8955fe80",
+        "size": 76195840,
+        "kind": "file",
+        "weak_hash": false
+      },
+      {
+        "uri": "cas://93aa4e9b530ef9d6411ca129b416324c5cc1cc5a01a1fa6ed4f4a845480ed3ca",
+        "content_hash": "93aa4e9b530ef9d6411ca129b416324c5cc1cc5a01a1fa6ed4f4a845480ed3ca",
+        "size": 277054,
+        "kind": "file",
+        "weak_hash": false
+      },
+      {
+        "uri": "cas://1d57e72e92ca8695250e88cc0f1c3fa8c0be1175d974f8b427c58f1274dc6c09",
+        "content_hash": "1d57e72e92ca8695250e88cc0f1c3fa8c0be1175d974f8b427c58f1274dc6c09",
+        "size": 756342,
+        "kind": "file",
+        "weak_hash": false
+      }
+    ],
+    "isolation": "seatbelt",
+    "env_lock_kind": null
+  },
+  "source_session_id": "01M8JHYVT22ACKHZ1NERP3Q6RS",
+  "source_value": 24562,
+  "claim_template": "The QC selection retains {{cells_after}} author singlet barcodes.",
+  "claim_text": "The QC selection retains 24562 author singlet barcodes.",
+  "prior_cells": [],
+  "frozen_inputs": {
+    "data/GSE96583_RAW.tar": {
+      "uri": "cas://e5d41a3248a813f99d68fd5c9eb9773de7f46a83680a67f4a02d683b8955fe80",
+      "content_hash": "e5d41a3248a813f99d68fd5c9eb9773de7f46a83680a67f4a02d683b8955fe80",
+      "size": 76195840,
+      "kind": "file",
+      "weak_hash": false
+    },
+    "data/GSE96583_batch2.genes.tsv.gz": {
+      "uri": "cas://93aa4e9b530ef9d6411ca129b416324c5cc1cc5a01a1fa6ed4f4a845480ed3ca",
+      "content_hash": "93aa4e9b530ef9d6411ca129b416324c5cc1cc5a01a1fa6ed4f4a845480ed3ca",
+      "size": 277054,
+      "kind": "file",
+      "weak_hash": false
+    },
+    "data/GSE96583_batch2.total.tsne.df.tsv.gz": {
+      "uri": "cas://1d57e72e92ca8695250e88cc0f1c3fa8c0be1175d974f8b427c58f1274dc6c09",
+      "content_hash": "1d57e72e92ca8695250e88cc0f1c3fa8c0be1175d974f8b427c58f1274dc6c09",
+      "size": 756342,
+      "kind": "file",
+      "weak_hash": false
+    }
+  },
+  "rows": [
+    {
+      "arm": 0,
+      "label": "Baseline",
+      "status": "baseline",
+      "reason": "",
+      "session_id": "01M8JHZ3SXKRR1A89FCBBJ3H2V",
+      "run_id": "01M8JHZ515QTHWTGS71HWHY775",
+      "value": 24562,
+      "unit": "barcodes",
+      "elapsed_s": 4.355757166980766,
+      "code": "import gzip, tarfile\nfrom tarfile import TarFile\nimport numpy as np\nimport pandas as pd\nSAMPLES = (('GSM2560248', '2.1', 'ctrl'), ('GSM2560249', '2.2', 'stim'))\ndef read_sample(archive: TarFile, accession: str, matrix_id: str):\n    barcode_file = archive.extractfile(f\"{accession}_barcodes.tsv.gz\")\n    matrix_file = archive.extractfile(f\"{accession}_{matrix_id}.mtx.gz\")\n    if barcode_file is None or matrix_file is None:\n        raise ValueError(\"The GEO archive omitted a matrix or barcode file\")\n    with barcode_file as stored, gzip.open(stored, \"rt\") as stream:\n        barcodes = [line.rstrip() for line in stream]\n    with matrix_file as stored, gzip.open(stored, \"rt\") as stream:\n        matrix = np.loadtxt(stream, comments=\"%\", dtype=np.int32, ndmin=2)\n    genes, cells, nnz = matrix[0]\n    g, c, counts = matrix[1:].T\n    if (\n        cells != len(barcodes)\n        or nnz != len(counts)\n        or not len(counts)\n        or g.min() < 1\n        or g.max() > genes\n        or c.min() < 1\n        or c.max() > cells\n        or counts.min() <= 0\n    ):\n        raise ValueError(\"Invalid matrix dimensions, indices or counts\")\n    return barcodes, g - 1, c - 1, counts, genes\n\ndef author_barcodes(metadata: pd.DataFrame, barcodes: list[str], condition: str) -> list[str]:\n    keys = list(metadata.index[metadata[\"stim\"].eq(condition)])\n    mapping = {key.rsplit(\"-\", 1)[0]: key for key in keys}\n    raw = [key.rsplit(\"-\", 1)[0] for key in barcodes]\n    if len(mapping) != len(keys) or len(set(raw)) != len(raw) or not set(raw) <= mapping.keys():\n        raise ValueError(\"Raw barcode sequences do not map uniquely within the GEO library\")\n    return [mapping[key] for key in raw]\n\ndef align_metadata(metadata: pd.DataFrame, barcodes: list[str], condition: str) -> pd.DataFrame:\n    if (\n        not metadata.index.is_unique\n        or len(set(barcodes)) != len(barcodes)\n        or not pd.Index(barcodes).isin(metadata.index).all()\n    ):\n        raise ValueError(\"Cell barcode mapping was missing or duplicated\")\n    cells = metadata.loc[barcodes].copy()\n    if not cells[\"stim\"].eq(condition).all():\n        raise ValueError(\"Matrix condition disagrees with the author metadata\")\n    return cells\n\ndef mitochondrial_qc(counts, totals, eligible, ceiling):\n    fraction = 100 * counts / np.maximum(totals, 1)\n    detected = int(np.count_nonzero(counts))\n    passed = fraction < ceiling if detected else np.ones(len(counts), dtype=bool)\n    return (\n        passed,\n        fraction,\n        {\n            \"umi\": int(counts.sum()),\n            \"positive_cells\": detected,\n            \"excluded\": int(np.count_nonzero(eligible & ~passed)),\n        },\n    )\n\nminimum_genes = 200\nmt_ceiling = 10\ngenes = pd.read_csv(\"data/GSE96583_batch2.genes.tsv.gz\", sep=\"\\t\", header=None)\nmt = genes[1].str.startswith(\"MT-\", na=False).to_numpy()\nmetadata = pd.read_csv(\"data/GSE96583_batch2.total.tsne.df.tsv.gz\", sep=\"\\t\", index_col=0)\nretained = 0\nretained_umi = 0\nseen = set()\nwith tarfile.open(\"data/GSE96583_RAW.tar\") as archive:\n    for acc, matrix_id, condition in SAMPLES:\n        raw, gene, cell, counts, n_genes = read_sample(archive, acc, matrix_id)\n        if n_genes != len(mt):\n            raise ValueError(\"Feature list and matrix differ\")\n        keys = author_barcodes(metadata, raw, condition)\n        seen.update(keys)\n        info = align_metadata(metadata, keys, condition)\n        totals = np.bincount(cell, weights=counts, minlength=len(keys))\n        detected = np.bincount(cell, minlength=len(keys))\n        mt_counts = np.bincount(cell[mt[gene]], weights=counts[mt[gene]], minlength=len(keys))\n        eligible = (detected >= minimum_genes) & info[\"multiplets\"].eq(\"singlet\").to_numpy()\n        passed, _, report = mitochondrial_qc(mt_counts, totals, eligible, mt_ceiling)\n        retained += int(np.count_nonzero(eligible & passed))\n        retained_umi += int(totals[eligible & passed].sum())\n        bq.value(\"mt_umi_\" + condition, report[\"umi\"], unit=\"UMI\")\nif seen != set(metadata.index):\n    raise ValueError(\"Incomplete coverage of the annotated libraries\")\nbq.value(\"cells_after\", retained, unit=\"barcodes\")\nbq.value(\"retained_umi\", retained_umi, unit=\"UMI\")\n",
+      "environment": "73eb648491be3bf9b5b26023981ec05c823d488c5526460530bc8812b050c4d6",
+      "inputs": [
+        {
+          "uri": "cas://e5d41a3248a813f99d68fd5c9eb9773de7f46a83680a67f4a02d683b8955fe80",
+          "content_hash": "e5d41a3248a813f99d68fd5c9eb9773de7f46a83680a67f4a02d683b8955fe80",
+          "size": 76195840,
+          "kind": "file",
+          "weak_hash": false
+        },
+        {
+          "uri": "cas://93aa4e9b530ef9d6411ca129b416324c5cc1cc5a01a1fa6ed4f4a845480ed3ca",
+          "content_hash": "93aa4e9b530ef9d6411ca129b416324c5cc1cc5a01a1fa6ed4f4a845480ed3ca",
+          "size": 277054,
+          "kind": "file",
+          "weak_hash": false
+        },
+        {
+          "uri": "cas://1d57e72e92ca8695250e88cc0f1c3fa8c0be1175d974f8b427c58f1274dc6c09",
+          "content_hash": "1d57e72e92ca8695250e88cc0f1c3fa8c0be1175d974f8b427c58f1274dc6c09",
+          "size": 756342,
+          "kind": "file",
+          "weak_hash": false
+        }
+      ],
+      "input_paths": [
+        "data/GSE96583_RAW.tar",
+        "data/GSE96583_batch2.genes.tsv.gz",
+        "data/GSE96583_batch2.total.tsne.df.tsv.gz"
+      ],
+      "values": [
+        {
+          "name": "mt_umi_ctrl",
+          "value": 0,
+          "unit": "UMI",
+          "desc": null
+        },
+        {
+          "name": "mt_umi_stim",
+          "value": 0,
+          "unit": "UMI",
+          "desc": null
+        },
+        {
+          "name": "cells_after",
+          "value": 24562,
+          "unit": "barcodes",
+          "desc": null
+        },
+        {
+          "name": "retained_umi",
+          "value": 38400328,
+          "unit": "UMI",
+          "desc": null
+        }
+      ],
+      "attempt_id": "01M8JHZ3SXKRR1A89FCBBJ3H2W",
+      "code_hash": "d8ee998ab84038b6dd6a1cbcd5c8a3376d5ffde154ed3729d7b613170db4f950",
+      "env_lock_hash": null,
+      "isolation": "seatbelt",
+      "decision": true,
+      "execution_runs": 1,
+      "language": "python",
+      "env_lock_kind": null
+    },
+    {
+      "arm": 1,
+      "label": "Stricter detected-gene filter",
+      "status": "changed",
+      "reason": "The variant changes the frozen threshold decision.",
+      "session_id": "01M8JHZ825G5725CE78Z24PD5S",
+      "run_id": "01M8JHZ90QHR1G158KQZRDEB3X",
+      "value": 3331,
+      "unit": "barcodes",
+      "elapsed_s": 4.185598292038776,
+      "code": "import gzip, tarfile\nfrom tarfile import TarFile\nimport numpy as np\nimport pandas as pd\nSAMPLES = (('GSM2560248', '2.1', 'ctrl'), ('GSM2560249', '2.2', 'stim'))\ndef read_sample(archive: TarFile, accession: str, matrix_id: str):\n    barcode_file = archive.extractfile(f\"{accession}_barcodes.tsv.gz\")\n    matrix_file = archive.extractfile(f\"{accession}_{matrix_id}.mtx.gz\")\n    if barcode_file is None or matrix_file is None:\n        raise ValueError(\"The GEO archive omitted a matrix or barcode file\")\n    with barcode_file as stored, gzip.open(stored, \"rt\") as stream:\n        barcodes = [line.rstrip() for line in stream]\n    with matrix_file as stored, gzip.open(stored, \"rt\") as stream:\n        matrix = np.loadtxt(stream, comments=\"%\", dtype=np.int32, ndmin=2)\n    genes, cells, nnz = matrix[0]\n    g, c, counts = matrix[1:].T\n    if (\n        cells != len(barcodes)\n        or nnz != len(counts)\n        or not len(counts)\n        or g.min() < 1\n        or g.max() > genes\n        or c.min() < 1\n        or c.max() > cells\n        or counts.min() <= 0\n    ):\n        raise ValueError(\"Invalid matrix dimensions, indices or counts\")\n    return barcodes, g - 1, c - 1, counts, genes\n\ndef author_barcodes(metadata: pd.DataFrame, barcodes: list[str], condition: str) -> list[str]:\n    keys = list(metadata.index[metadata[\"stim\"].eq(condition)])\n    mapping = {key.rsplit(\"-\", 1)[0]: key for key in keys}\n    raw = [key.rsplit(\"-\", 1)[0] for key in barcodes]\n    if len(mapping) != len(keys) or len(set(raw)) != len(raw) or not set(raw) <= mapping.keys():\n        raise ValueError(\"Raw barcode sequences do not map uniquely within the GEO library\")\n    return [mapping[key] for key in raw]\n\ndef align_metadata(metadata: pd.DataFrame, barcodes: list[str], condition: str) -> pd.DataFrame:\n    if (\n        not metadata.index.is_unique\n        or len(set(barcodes)) != len(barcodes)\n        or not pd.Index(barcodes).isin(metadata.index).all()\n    ):\n        raise ValueError(\"Cell barcode mapping was missing or duplicated\")\n    cells = metadata.loc[barcodes].copy()\n    if not cells[\"stim\"].eq(condition).all():\n        raise ValueError(\"Matrix condition disagrees with the author metadata\")\n    return cells\n\ndef mitochondrial_qc(counts, totals, eligible, ceiling):\n    fraction = 100 * counts / np.maximum(totals, 1)\n    detected = int(np.count_nonzero(counts))\n    passed = fraction < ceiling if detected else np.ones(len(counts), dtype=bool)\n    return (\n        passed,\n        fraction,\n        {\n            \"umi\": int(counts.sum()),\n            \"positive_cells\": detected,\n            \"excluded\": int(np.count_nonzero(eligible & ~passed)),\n        },\n    )\n\nminimum_genes = 800\nmt_ceiling = 10\ngenes = pd.read_csv(\"data/GSE96583_batch2.genes.tsv.gz\", sep=\"\\t\", header=None)\nmt = genes[1].str.startswith(\"MT-\", na=False).to_numpy()\nmetadata = pd.read_csv(\"data/GSE96583_batch2.total.tsne.df.tsv.gz\", sep=\"\\t\", index_col=0)\nretained = 0\nretained_umi = 0\nseen = set()\nwith tarfile.open(\"data/GSE96583_RAW.tar\") as archive:\n    for acc, matrix_id, condition in SAMPLES:\n        raw, gene, cell, counts, n_genes = read_sample(archive, acc, matrix_id)\n        if n_genes != len(mt):\n            raise ValueError(\"Feature list and matrix differ\")\n        keys = author_barcodes(metadata, raw, condition)\n        seen.update(keys)\n        info = align_metadata(metadata, keys, condition)\n        totals = np.bincount(cell, weights=counts, minlength=len(keys))\n        detected = np.bincount(cell, minlength=len(keys))\n        mt_counts = np.bincount(cell[mt[gene]], weights=counts[mt[gene]], minlength=len(keys))\n        eligible = (detected >= minimum_genes) & info[\"multiplets\"].eq(\"singlet\").to_numpy()\n        passed, _, report = mitochondrial_qc(mt_counts, totals, eligible, mt_ceiling)\n        retained += int(np.count_nonzero(eligible & passed))\n        retained_umi += int(totals[eligible & passed].sum())\n        bq.value(\"mt_umi_\" + condition, report[\"umi\"], unit=\"UMI\")\nif seen != set(metadata.index):\n    raise ValueError(\"Incomplete coverage of the annotated libraries\")\nbq.value(\"cells_after\", retained, unit=\"barcodes\")\nbq.value(\"retained_umi\", retained_umi, unit=\"UMI\")\n",
+      "environment": "73eb648491be3bf9b5b26023981ec05c823d488c5526460530bc8812b050c4d6",
+      "inputs": [
+        {
+          "uri": "cas://e5d41a3248a813f99d68fd5c9eb9773de7f46a83680a67f4a02d683b8955fe80",
+          "content_hash": "e5d41a3248a813f99d68fd5c9eb9773de7f46a83680a67f4a02d683b8955fe80",
+          "size": 76195840,
+          "kind": "file",
+          "weak_hash": false
+        },
+        {
+          "uri": "cas://93aa4e9b530ef9d6411ca129b416324c5cc1cc5a01a1fa6ed4f4a845480ed3ca",
+          "content_hash": "93aa4e9b530ef9d6411ca129b416324c5cc1cc5a01a1fa6ed4f4a845480ed3ca",
+          "size": 277054,
+          "kind": "file",
+          "weak_hash": false
+        },
+        {
+          "uri": "cas://1d57e72e92ca8695250e88cc0f1c3fa8c0be1175d974f8b427c58f1274dc6c09",
+          "content_hash": "1d57e72e92ca8695250e88cc0f1c3fa8c0be1175d974f8b427c58f1274dc6c09",
+          "size": 756342,
+          "kind": "file",
+          "weak_hash": false
+        }
+      ],
+      "input_paths": [
+        "data/GSE96583_RAW.tar",
+        "data/GSE96583_batch2.genes.tsv.gz",
+        "data/GSE96583_batch2.total.tsne.df.tsv.gz"
+      ],
+      "values": [
+        {
+          "name": "mt_umi_ctrl",
+          "value": 0,
+          "unit": "UMI",
+          "desc": null
+        },
+        {
+          "name": "mt_umi_stim",
+          "value": 0,
+          "unit": "UMI",
+          "desc": null
+        },
+        {
+          "name": "cells_after",
+          "value": 3331,
+          "unit": "barcodes",
+          "desc": null
+        },
+        {
+          "name": "retained_umi",
+          "value": 11005922,
+          "unit": "UMI",
+          "desc": null
+        }
+      ],
+      "attempt_id": "01M8JHZ825G5725CE78Z24PD5T",
+      "code_hash": "04c998423c79cf05c9b9efa2b8533a3a48a1ea4e3ef4f03cc582c5a6b742758c",
+      "env_lock_hash": null,
+      "isolation": "seatbelt",
+      "decision": false,
+      "execution_runs": 1,
+      "language": "python",
+      "env_lock_kind": null
+    },
+    {
+      "arm": 2,
+      "label": "Lower mitochondrial ceiling",
+      "status": "uninformative",
+      "reason": "The agreed discriminator is unchanged.",
+      "session_id": "01M8JHZC515DMPKV1A3Z4AN75Q",
+      "run_id": "01M8JHZD9B8Q5AZ3PDQEFXP7CP",
+      "value": 24562,
+      "unit": "barcodes",
+      "elapsed_s": 4.165738124982454,
+      "code": "import gzip, tarfile\nfrom tarfile import TarFile\nimport numpy as np\nimport pandas as pd\nSAMPLES = (('GSM2560248', '2.1', 'ctrl'), ('GSM2560249', '2.2', 'stim'))\ndef read_sample(archive: TarFile, accession: str, matrix_id: str):\n    barcode_file = archive.extractfile(f\"{accession}_barcodes.tsv.gz\")\n    matrix_file = archive.extractfile(f\"{accession}_{matrix_id}.mtx.gz\")\n    if barcode_file is None or matrix_file is None:\n        raise ValueError(\"The GEO archive omitted a matrix or barcode file\")\n    with barcode_file as stored, gzip.open(stored, \"rt\") as stream:\n        barcodes = [line.rstrip() for line in stream]\n    with matrix_file as stored, gzip.open(stored, \"rt\") as stream:\n        matrix = np.loadtxt(stream, comments=\"%\", dtype=np.int32, ndmin=2)\n    genes, cells, nnz = matrix[0]\n    g, c, counts = matrix[1:].T\n    if (\n        cells != len(barcodes)\n        or nnz != len(counts)\n        or not len(counts)\n        or g.min() < 1\n        or g.max() > genes\n        or c.min() < 1\n        or c.max() > cells\n        or counts.min() <= 0\n    ):\n        raise ValueError(\"Invalid matrix dimensions, indices or counts\")\n    return barcodes, g - 1, c - 1, counts, genes\n\ndef author_barcodes(metadata: pd.DataFrame, barcodes: list[str], condition: str) -> list[str]:\n    keys = list(metadata.index[metadata[\"stim\"].eq(condition)])\n    mapping = {key.rsplit(\"-\", 1)[0]: key for key in keys}\n    raw = [key.rsplit(\"-\", 1)[0] for key in barcodes]\n    if len(mapping) != len(keys) or len(set(raw)) != len(raw) or not set(raw) <= mapping.keys():\n        raise ValueError(\"Raw barcode sequences do not map uniquely within the GEO library\")\n    return [mapping[key] for key in raw]\n\ndef align_metadata(metadata: pd.DataFrame, barcodes: list[str], condition: str) -> pd.DataFrame:\n    if (\n        not metadata.index.is_unique\n        or len(set(barcodes)) != len(barcodes)\n        or not pd.Index(barcodes).isin(metadata.index).all()\n    ):\n        raise ValueError(\"Cell barcode mapping was missing or duplicated\")\n    cells = metadata.loc[barcodes].copy()\n    if not cells[\"stim\"].eq(condition).all():\n        raise ValueError(\"Matrix condition disagrees with the author metadata\")\n    return cells\n\ndef mitochondrial_qc(counts, totals, eligible, ceiling):\n    fraction = 100 * counts / np.maximum(totals, 1)\n    detected = int(np.count_nonzero(counts))\n    passed = fraction < ceiling if detected else np.ones(len(counts), dtype=bool)\n    return (\n        passed,\n        fraction,\n        {\n            \"umi\": int(counts.sum()),\n            \"positive_cells\": detected,\n            \"excluded\": int(np.count_nonzero(eligible & ~passed)),\n        },\n    )\n\nminimum_genes = 200\nmt_ceiling = 5\ngenes = pd.read_csv(\"data/GSE96583_batch2.genes.tsv.gz\", sep=\"\\t\", header=None)\nmt = genes[1].str.startswith(\"MT-\", na=False).to_numpy()\nmetadata = pd.read_csv(\"data/GSE96583_batch2.total.tsne.df.tsv.gz\", sep=\"\\t\", index_col=0)\nretained = 0\nretained_umi = 0\nseen = set()\nwith tarfile.open(\"data/GSE96583_RAW.tar\") as archive:\n    for acc, matrix_id, condition in SAMPLES:\n        raw, gene, cell, counts, n_genes = read_sample(archive, acc, matrix_id)\n        if n_genes != len(mt):\n            raise ValueError(\"Feature list and matrix differ\")\n        keys = author_barcodes(metadata, raw, condition)\n        seen.update(keys)\n        info = align_metadata(metadata, keys, condition)\n        totals = np.bincount(cell, weights=counts, minlength=len(keys))\n        detected = np.bincount(cell, minlength=len(keys))\n        mt_counts = np.bincount(cell[mt[gene]], weights=counts[mt[gene]], minlength=len(keys))\n        eligible = (detected >= minimum_genes) & info[\"multiplets\"].eq(\"singlet\").to_numpy()\n        passed, _, report = mitochondrial_qc(mt_counts, totals, eligible, mt_ceiling)\n        retained += int(np.count_nonzero(eligible & passed))\n        retained_umi += int(totals[eligible & passed].sum())\n        bq.value(\"mt_umi_\" + condition, report[\"umi\"], unit=\"UMI\")\nif seen != set(metadata.index):\n    raise ValueError(\"Incomplete coverage of the annotated libraries\")\nbq.value(\"cells_after\", retained, unit=\"barcodes\")\nbq.value(\"retained_umi\", retained_umi, unit=\"UMI\")\n",
+      "environment": "73eb648491be3bf9b5b26023981ec05c823d488c5526460530bc8812b050c4d6",
+      "inputs": [
+        {
+          "uri": "cas://e5d41a3248a813f99d68fd5c9eb9773de7f46a83680a67f4a02d683b8955fe80",
+          "content_hash": "e5d41a3248a813f99d68fd5c9eb9773de7f46a83680a67f4a02d683b8955fe80",
+          "size": 76195840,
+          "kind": "file",
+          "weak_hash": false
+        },
+        {
+          "uri": "cas://93aa4e9b530ef9d6411ca129b416324c5cc1cc5a01a1fa6ed4f4a845480ed3ca",
+          "content_hash": "93aa4e9b530ef9d6411ca129b416324c5cc1cc5a01a1fa6ed4f4a845480ed3ca",
+          "size": 277054,
+          "kind": "file",
+          "weak_hash": false
+        },
+        {
+          "uri": "cas://1d57e72e92ca8695250e88cc0f1c3fa8c0be1175d974f8b427c58f1274dc6c09",
+          "content_hash": "1d57e72e92ca8695250e88cc0f1c3fa8c0be1175d974f8b427c58f1274dc6c09",
+          "size": 756342,
+          "kind": "file",
+          "weak_hash": false
+        }
+      ],
+      "input_paths": [
+        "data/GSE96583_RAW.tar",
+        "data/GSE96583_batch2.genes.tsv.gz",
+        "data/GSE96583_batch2.total.tsne.df.tsv.gz"
+      ],
+      "values": [
+        {
+          "name": "mt_umi_ctrl",
+          "value": 0,
+          "unit": "UMI",
+          "desc": null
+        },
+        {
+          "name": "mt_umi_stim",
+          "value": 0,
+          "unit": "UMI",
+          "desc": null
+        },
+        {
+          "name": "cells_after",
+          "value": 24562,
+          "unit": "barcodes",
+          "desc": null
+        },
+        {
+          "name": "retained_umi",
+          "value": 38400328,
+          "unit": "UMI",
+          "desc": null
+        }
+      ],
+      "attempt_id": "01M8JHZC515DMPKV1A3Z4AN75R",
+      "code_hash": "694fdbeabb2c615fcd3573eacac4921a79d0a0cb7138cd87f9a3f2af1888c291",
+      "env_lock_hash": null,
+      "isolation": "seatbelt",
+      "decision": true,
+      "execution_runs": 1,
+      "language": "python",
+      "env_lock_kind": null
+    }
+  ],
+  "summary": {
+    "stable": 0,
+    "changed": 1,
+    "uninformative": 1,
+    "failed": 0,
+    "pending": 0,
+    "running": 0,
+    "unavailable": 0,
+    "planned_variants": 2,
+    "extra_runs": 3,
+    "elapsed_s": 12.707093584001996,
+    "known_elapsed_s": 12.707093584001996,
+    "unknown_elapsed_arms": 0
+  }
+}

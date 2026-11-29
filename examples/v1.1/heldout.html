@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>BioQuorum · Method comparison</title><style>
+body{max-width:65rem;margin:2rem auto;padding:0 1rem;font:1rem/1.5 system-ui,sans-serif;color:#183a36}
+h1,h2,h3{line-height:1.25} pre{background:#f4f6f5;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.4rem;border-bottom:1px solid #ccc}
+a{color:#156958}details{margin:.5rem 0}summary{cursor:pointer}.scroll{overflow:auto}
+</style><main><h1>Method comparison</h1><p>The donor mean paired difference is 2.8.</p>
+<p>Decision rule: <strong>mean_delta &gt; 0</strong>. Unit: a.u..
+Original value: 2.8.</p>
+<p>Analysis unit: One paired difference per independent synthetic donor.<br>Baseline: Take the arithmetic mean of all donor differences with quality score at least 20.</p>
+<p>Plan recorded 2026-11-29T02:26:10.250000+00:00 by BioQuorum v1.1 evaluation (prospective).
+Earlier comparisons with results: None recorded.</p>
+<h2>Results</h2><p>Planned variants: 4.
+Failed variants: 1. Additional runs: 5.</p>
+<div class="scroll"><table><thead><tr><th>Method</th><th>mean_delta</th><th>Assessment</th>
+<th>Seconds</th><th>Reason</th></tr></thead><tbody><tr><td><a href="#arm-0">Baseline</a></td><td>2.8</td><td>baseline</td><td>1.0352226250106469</td><td></td></tr><tr><td><a href="#arm-1">Quality floor 25</a></td><td>1.0</td><td>stable</td><td>1.065041417023167</td><td>The discriminator changed and the decision held.</td></tr><tr><td><a href="#arm-2">Quality floor 30</a></td><td>-1.3333333333333333</td><td>changed</td><td>1.036037833080627</td><td>The variant changes the frozen threshold decision.</td></tr><tr><td><a href="#arm-3">Quality floor 19</a></td><td>2.8</td><td>uninformative</td><td>1.0498438330832869</td><td>The agreed discriminator is unchanged.</td></tr><tr><td><a href="#arm-4">Quality floor 45</a></td><td>—</td><td>failed</td><td>1.1070665830047801</td><td>ValueError: No paired donors meet the quality floor
+ValueError                                Traceback (most recent call last)
+Cell In[1], line 8
+      4 quality_floor = 45
+      5 with open(&quot;data/donors.csv&quot;, newline=&quot;&quot;) as stream:
+      6     pairs = [float(r[&quot;delta&quot;]) for r in csv.DictReader(stream) if int(r[&quot;quality&quot;]) &gt;= quality_floor]
+      7 if not pairs:
+----&gt; 8     raise ValueError(&quot;No paired donors meet the quality floor&quot;)
+      9 bq.value(&quot;mean_delta&quot;, mean(pairs), unit=&quot;a.u.&quot;)
+     10 bq.value(&quot;retained_pairs&quot;, len(pairs), unit=&quot;donors&quot;)
+
+ValueError: No paired donors meet the quality floor</td></tr></tbody></table></div>
+<p>Untested choices: Alternative estimator of the paired difference.</p><h2>Evidence by method</h2><section id="arm-0"><h3>Baseline</h3><details><summary>Recorded code</summary><pre>import csv
+from statistics import mean
+
+quality_floor = 20
+with open(&quot;data/donors.csv&quot;, newline=&quot;&quot;) as stream:
+    pairs = [float(r[&quot;delta&quot;]) for r in csv.DictReader(stream) if int(r[&quot;quality&quot;]) &gt;= quality_floor]
+if not pairs:
+    raise ValueError(&quot;No paired donors meet the quality floor&quot;)
+bq.value(&quot;mean_delta&quot;, mean(pairs), unit=&quot;a.u.&quot;)
+bq.value(&quot;retained_pairs&quot;, len(pairs), unit=&quot;donors&quot;)
+</pre></details><details><summary>Run evidence</summary><pre>{
+  &quot;arm&quot;: 0,
+  &quot;label&quot;: &quot;Baseline&quot;,
+  &quot;status&quot;: &quot;baseline&quot;,
+  &quot;reason&quot;: &quot;&quot;,
+  &quot;session_id&quot;: &quot;01M8JHZJPJATNZC97Y9Y4FP83H&quot;,
+  &quot;run_id&quot;: &quot;01M8JHZKJYV6F33K2EC10WHW2B&quot;,
+  &quot;value&quot;: 2.8,
+  &quot;unit&quot;: &quot;a.u.&quot;,
+  &quot;elapsed_s&quot;: 1.0352226250106469,
+  &quot;environment&quot;: &quot;73eb648491be3bf9b5b26023981ec05c823d488c5526460530bc8812b050c4d6&quot;,
+  &quot;inputs&quot;: [
+    {
+      &quot;uri&quot;: &quot;cas://23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34&quot;,
+      &quot;content_hash&quot;: &quot;23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34&quot;,
+      &quot;size&quot;: 69,
+      &quot;kind&quot;: &quot;file&quot;,
+      &quot;weak_hash&quot;: false
+    }
+  ],
+  &quot;input_paths&quot;: [
+    &quot;data/donors.csv&quot;
+  ],
+  &quot;values&quot;: [
+    {
+      &quot;name&quot;: &quot;mean_delta&quot;,
+      &quot;value&quot;: 2.8,
+      &quot;unit&quot;: &quot;a.u.&quot;,
+      &quot;desc&quot;: null
+    },
+    {
+      &quot;name&quot;: &quot;retained_pairs&quot;,
+      &quot;value&quot;: 5,
+      &quot;unit&quot;: &quot;donors&quot;,
+      &quot;desc&quot;: null
+    }
+  ],
+  &quot;attempt_id&quot;: &quot;01M8JHZJPJATNZC97Y9Y4FP83J&quot;,
+  &quot;code_hash&quot;: &quot;1eb7b36f079a4d75edc1bdae1d44cd7a3b1ef6189fc02804a78e5fd33041bfc7&quot;,
+  &quot;env_lock_hash&quot;: null,
+  &quot;isolation&quot;: &quot;seatbelt&quot;,
+  &quot;decision&quot;: true,
+  &quot;execution_runs&quot;: 1,
+  &quot;language&quot;: &quot;python&quot;,
+  &quot;env_lock_kind&quot;: null
+}</pre></details></section><section id="arm-1"><h3>Quality floor 25</h3><p>quality_floor: 20 → 25. Exclude the lowest quality pair.</p><p>Membership / observability measure: retained_pairs</p><details><summary>Recorded code</summary><pre>import csv
+from statistics import mean
+
+quality_floor = 25
+with open(&quot;data/donors.csv&quot;, newline=&quot;&quot;) as stream:
+    pairs = [float(r[&quot;delta&quot;]) for r in csv.DictReader(stream) if int(r[&quot;quality&quot;]) &gt;= quality_floor]
+if not pairs:
+    raise ValueError(&quot;No paired donors meet the quality floor&quot;)
+bq.value(&quot;mean_delta&quot;, mean(pairs), unit=&quot;a.u.&quot;)
+bq.value(&quot;retained_pairs&quot;, len(pairs), unit=&quot;donors&quot;)
+</pre></details><details><summary>Run evidence</summary><pre>{
+  &quot;arm&quot;: 1,
+  &quot;label&quot;: &quot;Quality floor 25&quot;,
+  &quot;status&quot;: &quot;stable&quot;,
+  &quot;reason&quot;: &quot;The discriminator changed and the decision held.&quot;,
+  &quot;session_id&quot;: &quot;01M8JHZKQ00XRZJ52E0AWGQ0M5&quot;,
+  &quot;run_id&quot;: &quot;01M8JHZMMAV2MAQJPPMBBZ6P00&quot;,
+  &quot;value&quot;: 1.0,
+  &quot;unit&quot;: &quot;a.u.&quot;,
+  &quot;elapsed_s&quot;: 1.065041417023167,
+  &quot;environment&quot;: &quot;73eb648491be3bf9b5b26023981ec05c823d488c5526460530bc8812b050c4d6&quot;,
+  &quot;inputs&quot;: [
+    {
+      &quot;uri&quot;: &quot;cas://23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34&quot;,
+      &quot;content_hash&quot;: &quot;23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34&quot;,
+      &quot;size&quot;: 69,
+      &quot;kind&quot;: &quot;file&quot;,
+      &quot;weak_hash&quot;: false
+    }
+  ],
+  &quot;input_paths&quot;: [
+    &quot;data/donors.csv&quot;
+  ],
+  &quot;values&quot;: [
+    {
+      &quot;name&quot;: &quot;mean_delta&quot;,
+      &quot;value&quot;: 1.0,
+      &quot;unit&quot;: &quot;a.u.&quot;,
+      &quot;desc&quot;: null
+    },
+    {
+      &quot;name&quot;: &quot;retained_pairs&quot;,
+      &quot;value&quot;: 4,
+      &quot;unit&quot;: &quot;donors&quot;,
+      &quot;desc&quot;: null
+    }
+  ],
+  &quot;attempt_id&quot;: &quot;01M8JHZKQ00XRZJ52E0AWGQ0M6&quot;,
+  &quot;code_hash&quot;: &quot;5094ff941cdd6a37d0df1fd0a6ad001383bf4625f589d01cea4175414cca9a9d&quot;,
+  &quot;env_lock_hash&quot;: null,
+  &quot;isolation&quot;: &quot;seatbelt&quot;,
+  &quot;decision&quot;: true,
+  &quot;execution_runs&quot;: 1,
+  &quot;language&quot;: &quot;python&quot;,
+  &quot;env_lock_kind&quot;: null
+}</pre></details></section><section id="arm-2"><h3>Quality floor 30</h3><p>quality_floor: 20 → 30. Restrict to high quality pairs.</p><p>Membership / observability measure: retained_pairs</p><details><summary>Recorded code</summary><pre>import csv
+from statistics import mean
+
+quality_floor = 30
+with open(&quot;data/donors.csv&quot;, newline=&quot;&quot;) as stream:
+    pairs = [float(r[&quot;delta&quot;]) for r in csv.DictReader(stream) if int(r[&quot;quality&quot;]) &gt;= quality_floor]
+if not pairs:
+    raise ValueError(&quot;No paired donors meet the quality floor&quot;)
+bq.value(&quot;mean_delta&quot;, mean(pairs), unit=&quot;a.u.&quot;)
+bq.value(&quot;retained_pairs&quot;, len(pairs), unit=&quot;donors&quot;)
+</pre></details><details><summary>Run evidence</summary><pre>{
+  &quot;arm&quot;: 2,
+  &quot;label&quot;: &quot;Quality floor 30&quot;,
+  &quot;status&quot;: &quot;changed&quot;,
+  &quot;reason&quot;: &quot;The variant changes the frozen threshold decision.&quot;,
+  &quot;session_id&quot;: &quot;01M8JHZMRCQ4098MXJPJDGZE8N&quot;,
+  &quot;run_id&quot;: &quot;01M8JHZNMG9N0FV3E7GZZZYFCP&quot;,
+  &quot;value&quot;: -1.3333333333333333,
+  &quot;unit&quot;: &quot;a.u.&quot;,
+  &quot;elapsed_s&quot;: 1.036037833080627,
+  &quot;environment&quot;: &quot;73eb648491be3bf9b5b26023981ec05c823d488c5526460530bc8812b050c4d6&quot;,
+  &quot;inputs&quot;: [
+    {
+      &quot;uri&quot;: &quot;cas://23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34&quot;,
+      &quot;content_hash&quot;: &quot;23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34&quot;,
+      &quot;size&quot;: 69,
+      &quot;kind&quot;: &quot;file&quot;,
+      &quot;weak_hash&quot;: false
+    }
+  ],
+  &quot;input_paths&quot;: [
+    &quot;data/donors.csv&quot;
+  ],
+  &quot;values&quot;: [
+    {
+      &quot;name&quot;: &quot;mean_delta&quot;,
+      &quot;value&quot;: -1.3333333333333333,
+      &quot;unit&quot;: &quot;a.u.&quot;,
+      &quot;desc&quot;: null
+    },
+    {
+      &quot;name&quot;: &quot;retained_pairs&quot;,
+      &quot;value&quot;: 3,
+      &quot;unit&quot;: &quot;donors&quot;,
+      &quot;desc&quot;: null
+    }
+  ],
+  &quot;attempt_id&quot;: &quot;01M8JHZMRCQ4098MXJPJDGZE8P&quot;,
+  &quot;code_hash&quot;: &quot;8dedc2e86871130bf6133e4feaf23bfcc14f3f9abdaa062a2b7b34e43549fdd6&quot;,
+  &quot;env_lock_hash&quot;: null,
+  &quot;isolation&quot;: &quot;seatbelt&quot;,
+  &quot;decision&quot;: false,
+  &quot;execution_runs&quot;: 1,
+  &quot;language&quot;: &quot;python&quot;,
+  &quot;env_lock_kind&quot;: null
+}</pre></details></section><section id="arm-3"><h3>Quality floor 19</h3><p>quality_floor: 20 → 19. Assess a modest relaxation of the inclusion rule.</p><p>Membership / observability measure: retained_pairs</p><details><summary>Recorded code</summary><pre>import csv
+from statistics import mean
+
+quality_floor = 19
+with open(&quot;data/donors.csv&quot;, newline=&quot;&quot;) as stream:
+    pairs = [float(r[&quot;delta&quot;]) for r in csv.DictReader(stream) if int(r[&quot;quality&quot;]) &gt;= quality_floor]
+if not pairs:
+    raise ValueError(&quot;No paired donors meet the quality floor&quot;)
+bq.value(&quot;mean_delta&quot;, mean(pairs), unit=&quot;a.u.&quot;)
+bq.value(&quot;retained_pairs&quot;, len(pairs), unit=&quot;donors&quot;)
+</pre></details><details><summary>Run evidence</summary><pre>{
+  &quot;arm&quot;: 3,
+  &quot;label&quot;: &quot;Quality floor 19&quot;,
+  &quot;status&quot;: &quot;uninformative&quot;,
+  &quot;reason&quot;: &quot;The agreed discriminator is unchanged.&quot;,
+  &quot;session_id&quot;: &quot;01M8JHZNRTXC9PT58SAS7VRXJJ&quot;,
+  &quot;run_id&quot;: &quot;01M8JHZPNM8A9B16RBYNX5KB0N&quot;,
+  &quot;value&quot;: 2.8,
+  &quot;unit&quot;: &quot;a.u.&quot;,
+  &quot;elapsed_s&quot;: 1.0498438330832869,
+  &quot;environment&quot;: &quot;73eb648491be3bf9b5b26023981ec05c823d488c5526460530bc8812b050c4d6&quot;,
+  &quot;inputs&quot;: [
+    {
+      &quot;uri&quot;: &quot;cas://23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34&quot;,
+      &quot;content_hash&quot;: &quot;23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34&quot;,
+      &quot;size&quot;: 69,
+      &quot;kind&quot;: &quot;file&quot;,
+      &quot;weak_hash&quot;: false
+    }
+  ],
+  &quot;input_paths&quot;: [
+    &quot;data/donors.csv&quot;
+  ],
+  &quot;values&quot;: [
+    {
+      &quot;name&quot;: &quot;mean_delta&quot;,
+      &quot;value&quot;: 2.8,
+      &quot;unit&quot;: &quot;a.u.&quot;,
+      &quot;desc&quot;: null
+    },
+    {
+      &quot;name&quot;: &quot;retained_pairs&quot;,
+      &quot;value&quot;: 5,
+      &quot;unit&quot;: &quot;donors&quot;,
+      &quot;desc&quot;: null
+    }
+  ],
+  &quot;attempt_id&quot;: &quot;01M8JHZNRTXC9PT58SAS7VRXJK&quot;,
+  &quot;code_hash&quot;: &quot;cf30586a2c2ceb1c32d4b017f05e923ceee29774805527de2c20c3b9ee40a89b&quot;,
+  &quot;env_lock_hash&quot;: null,
+  &quot;isolation&quot;: &quot;seatbelt&quot;,
+  &quot;decision&quot;: true,
+  &quot;execution_runs&quot;: 1,
+  &quot;language&quot;: &quot;python&quot;,
+  &quot;env_lock_kind&quot;: null
+}</pre></details></section><section id="arm-4"><h3>Quality floor 45</h3><p>quality_floor: 20 → 45. Evaluate the most stringent acquisition tier.</p><p>Membership / observability measure: retained_pairs</p><details><summary>Recorded code</summary><pre>import csv
+from statistics import mean
+
+quality_floor = 45
+with open(&quot;data/donors.csv&quot;, newline=&quot;&quot;) as stream:
+    pairs = [float(r[&quot;delta&quot;]) for r in csv.DictReader(stream) if int(r[&quot;quality&quot;]) &gt;= quality_floor]
+if not pairs:
+    raise ValueError(&quot;No paired donors meet the quality floor&quot;)
+bq.value(&quot;mean_delta&quot;, mean(pairs), unit=&quot;a.u.&quot;)
+bq.value(&quot;retained_pairs&quot;, len(pairs), unit=&quot;donors&quot;)
+</pre></details><details><summary>Run evidence</summary><pre>{
+  &quot;arm&quot;: 4,
+  &quot;label&quot;: &quot;Quality floor 45&quot;,
+  &quot;status&quot;: &quot;failed&quot;,
+  &quot;reason&quot;: &quot;ValueError: No paired donors meet the quality floor\nValueError                                Traceback (most recent call last)\nCell In[1], line 8\n      4 quality_floor = 45\n      5 with open(\&quot;data/donors.csv\&quot;, newline=\&quot;\&quot;) as stream:\n      6     pairs = [float(r[\&quot;delta\&quot;]) for r in csv.DictReader(stream) if int(r[\&quot;quality\&quot;]) &gt;= quality_floor]\n      7 if not pairs:\n----&gt; 8     raise ValueError(\&quot;No paired donors meet the quality floor\&quot;)\n      9 bq.value(\&quot;mean_delta\&quot;, mean(pairs), unit=\&quot;a.u.\&quot;)\n     10 bq.value(\&quot;retained_pairs\&quot;, len(pairs), unit=\&quot;donors\&quot;)\n\nValueError: No paired donors meet the quality floor&quot;,
+  &quot;session_id&quot;: &quot;01M8JHZPSPXNH9CJKDH8N9SZPD&quot;,
+  &quot;run_id&quot;: &quot;01M8JHZQP4R86S3QPJWN9XTPYW&quot;,
+  &quot;value&quot;: null,
+  &quot;unit&quot;: null,
+  &quot;elapsed_s&quot;: 1.1070665830047801,
+  &quot;environment&quot;: &quot;73eb648491be3bf9b5b26023981ec05c823d488c5526460530bc8812b050c4d6&quot;,
+  &quot;inputs&quot;: [
+    {
+      &quot;uri&quot;: &quot;cas://23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34&quot;,
+      &quot;content_hash&quot;: &quot;23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34&quot;,
+      &quot;size&quot;: 69,
+      &quot;kind&quot;: &quot;file&quot;,
+      &quot;weak_hash&quot;: false
+    }
+  ],
+  &quot;input_paths&quot;: [
+    &quot;data/donors.csv&quot;
+  ],
+  &quot;values&quot;: [],
+  &quot;attempt_id&quot;: &quot;01M8JHZPSPXNH9CJKDH8N9SZPE&quot;,
+  &quot;code_hash&quot;: &quot;2dcd84fadf9725c95e4d926b1bcb41fd472d04078f57d55f9c02a5ddf4381c46&quot;,
+  &quot;env_lock_hash&quot;: null,
+  &quot;isolation&quot;: &quot;seatbelt&quot;,
+  &quot;decision&quot;: null,
+  &quot;execution_runs&quot;: 1,
+  &quot;language&quot;: &quot;python&quot;,
+  &quot;env_lock_kind&quot;: null
+}</pre></details></section>
+<details><summary>Frozen plan, source evidence and totals</summary><pre>{
+  &quot;format_version&quot;: 1,
+  &quot;comparison_id&quot;: &quot;01M8JHZJP803MRTHAWXY18DSQY&quot;,
+  &quot;session_id&quot;: &quot;01M8JHZHS17YG71WMGH5NBN58Y&quot;,
+  &quot;created_at&quot;: &quot;2026-11-29T02:26:10.250000+00:00&quot;,
+  &quot;actor&quot;: &quot;user&quot;,
+  &quot;plan_event_id&quot;: &quot;01M8JHZJPAG3EZCSFW39GMQ135&quot;,
+  &quot;prior_comparison_results&quot;: [],
+  &quot;spec&quot;: {
+    &quot;claim_id&quot;: &quot;01M8JHZJM5ZBR4P8M8E91H1W5Y&quot;,
+    &quot;run_id&quot;: &quot;01M8JHZHV7Q7WGPF0HG75PTY0F&quot;,
+    &quot;metric&quot;: &quot;mean_delta&quot;,
+    &quot;unit&quot;: &quot;a.u.&quot;,
+    &quot;unit_annotation&quot;: null,
+    &quot;unit_basis&quot;: null,
+    &quot;analysis_unit&quot;: &quot;One paired difference per independent synthetic donor.&quot;,
+    &quot;baseline_method&quot;: &quot;Take the arithmetic mean of all donor differences with quality score at least 20.&quot;,
+    &quot;direction&quot;: &quot;above&quot;,
+    &quot;threshold&quot;: 0,
+    &quot;variants&quot;: [
+      {
+        &quot;label&quot;: &quot;Quality floor 25&quot;,
+        &quot;parameter&quot;: &quot;quality_floor&quot;,
+        &quot;baseline&quot;: 20,
+        &quot;alternative&quot;: 25,
+        &quot;rationale&quot;: &quot;Exclude the lowest quality pair.&quot;,
+        &quot;discriminator&quot;: &quot;retained_pairs&quot;
+      },
+      {
+        &quot;label&quot;: &quot;Quality floor 30&quot;,
+        &quot;parameter&quot;: &quot;quality_floor&quot;,
+        &quot;baseline&quot;: 20,
+        &quot;alternative&quot;: 30,
+        &quot;rationale&quot;: &quot;Restrict to high quality pairs.&quot;,
+        &quot;discriminator&quot;: &quot;retained_pairs&quot;
+      },
+      {
+        &quot;label&quot;: &quot;Quality floor 19&quot;,
+        &quot;parameter&quot;: &quot;quality_floor&quot;,
+        &quot;baseline&quot;: 20,
+        &quot;alternative&quot;: 19,
+        &quot;rationale&quot;: &quot;Assess a modest relaxation of the inclusion rule.&quot;,
+        &quot;discriminator&quot;: &quot;retained_pairs&quot;
+      },
+      {
+        &quot;label&quot;: &quot;Quality floor 45&quot;,
+        &quot;parameter&quot;: &quot;quality_floor&quot;,
+        &quot;baseline&quot;: 20,
+        &quot;alternative&quot;: 45,
+        &quot;rationale&quot;: &quot;Evaluate the most stringent acquisition tier.&quot;,
+        &quot;discriminator&quot;: &quot;retained_pairs&quot;
+      }
+    ],
+    &quot;author&quot;: &quot;BioQuorum v1.1 evaluation&quot;,
+    &quot;origin&quot;: &quot;prospective&quot;,
+    &quot;untested&quot;: [
+      &quot;Alternative estimator of the paired difference&quot;
+    ]
+  },
+  &quot;source&quot;: {
+    &quot;run_id&quot;: &quot;01M8JHZHV7Q7WGPF0HG75PTY0F&quot;,
+    &quot;kernel_id&quot;: &quot;01M8JHZHV7Q7WGPF0HG75PTY0G&quot;,
+    &quot;language&quot;: &quot;python&quot;,
+    &quot;code&quot;: &quot;import csv\nfrom statistics import mean\n\nquality_floor = 20\nwith open(\&quot;data/donors.csv\&quot;, newline=\&quot;\&quot;) as stream:\n    pairs = [float(r[\&quot;delta\&quot;]) for r in csv.DictReader(stream) if int(r[\&quot;quality\&quot;]) &gt;= quality_floor]\nif not pairs:\n    raise ValueError(\&quot;No paired donors meet the quality floor\&quot;)\nbq.value(\&quot;mean_delta\&quot;, mean(pairs), unit=\&quot;a.u.\&quot;)\nbq.value(\&quot;retained_pairs\&quot;, len(pairs), unit=\&quot;donors\&quot;)\n&quot;,
+    &quot;code_hash&quot;: &quot;1eb7b36f079a4d75edc1bdae1d44cd7a3b1ef6189fc02804a78e5fd33041bfc7&quot;,
+    &quot;env_lock_hash&quot;: null,
+    &quot;input_paths&quot;: [
+      &quot;data/donors.csv&quot;
+    ],
+    &quot;environment&quot;: &quot;73eb648491be3bf9b5b26023981ec05c823d488c5526460530bc8812b050c4d6&quot;,
+    &quot;synthetic&quot;: false,
+    &quot;verification_run&quot;: false,
+    &quot;inputs&quot;: [
+      {
+        &quot;uri&quot;: &quot;cas://23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34&quot;,
+        &quot;content_hash&quot;: &quot;23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34&quot;,
+        &quot;size&quot;: 69,
+        &quot;kind&quot;: &quot;file&quot;,
+        &quot;weak_hash&quot;: false
+      }
+    ],
+    &quot;isolation&quot;: &quot;seatbelt&quot;,
+    &quot;env_lock_kind&quot;: null
+  },
+  &quot;source_session_id&quot;: &quot;01M8JHZHS17YG71WMGH5NBN58Y&quot;,
+  &quot;source_value&quot;: 2.8,
+  &quot;claim_template&quot;: &quot;The donor mean paired difference is {{mean_delta}}.&quot;,
+  &quot;claim_text&quot;: &quot;The donor mean paired difference is 2.8.&quot;,
+  &quot;prior_cells&quot;: [],
+  &quot;frozen_inputs&quot;: {
+    &quot;data/donors.csv&quot;: {
+      &quot;uri&quot;: &quot;cas://23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34&quot;,
+      &quot;content_hash&quot;: &quot;23a957c9bde29eac6bb5b7fe74ed1af82597ad982c704264df22b9131bef3e34&quot;,
+      &quot;size&quot;: 69,
+      &quot;kind&quot;: &quot;file&quot;,
+      &quot;weak_hash&quot;: false
+    }
+  },
+  &quot;summary&quot;: {
+    &quot;stable&quot;: 1,
+    &quot;changed&quot;: 1,
+    &quot;uninformative&quot;: 1,
+    &quot;failed&quot;: 1,
+    &quot;pending&quot;: 0,
+    &quot;running&quot;: 0,
+    &quot;unavailable&quot;: 0,
+    &quot;planned_variants&quot;: 4,
+    &quot;extra_runs&quot;: 5,
+    &quot;elapsed_s&quot;: 5.293212291202508,
+    &quot;known_elapsed_s&quot;: 5.293212291202508,
+    &quot;unknown_elapsed_arms&quot;: 0
+  }
+}</pre></details>
+</main></html>

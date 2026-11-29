@@ -7,7 +7,8 @@ import type { MaterialVersion } from "./Materials";
 import type { TurnRef, EvidenceRef } from "./types";
 
 interface Source {source: string; tool: string; task_id?: string; scope?: string}
-interface Run {
+export interface Run {
+  environment?: string | null;
   values: {name: string; value: string | number; unit?: string}[];
   language?: string; previous_cells?: {code: string; language?: string; run_id: string}[]; code: string; outputs: {text: string}[];
   figures: string[]; inputs: {content_hash: string; path?: string; uri: string}[];
@@ -32,7 +33,7 @@ export function Highlight({source, quote}: {source: string; quote: string}) {
     : <>Verified quote from decoded source: <mark>{quote}</mark>{"\n\n" + source}</>}</pre>;
 }
 
-function Calculation({data, name, base, openFigure}: {data: Run; name: string; base: string;openFigure?:(hash:string)=>void}) {
+export function Calculation({data, name, base, openFigure}: {data: Run; name: string; base: string;openFigure?:(hash:string)=>void}) {
   const value = data.values.find(v => v.name === name);
   const sections = [
     ["Input hashes", data.inputs.map(i => i.content_hash + "\n" + (i.path || i.uri)).join("\n\n") || "No file inputs declared."],
@@ -46,8 +47,11 @@ function Calculation({data, name, base, openFigure}: {data: Run; name: string; b
     <h3>{data.language === "r" ? "R code" : "Code"}</h3><pre>{data.code}</pre>
     <h3>Output</h3><pre>{data.outputs.map(o => o.text).join("\n") || "No text output recorded."}</pre>
     {!!data.figures.length && <><h3>Figures</h3>{data.figures.map((hash,i) =>
-      <button className="figure-trigger" key={i} onClick={()=>openFigure?.(hash)} aria-label="Open calculation figure"><img src={figurePath(base, hash)} alt="Figure from this calculation" loading="lazy"/></button>)}</>}
+      openFigure
+        ? <button className="figure-trigger" key={i} onClick={()=>openFigure(hash)} aria-label="Open calculation figure"><img src={figurePath(base, hash)} alt="Figure from this calculation" loading="lazy"/></button>
+        : <a key={i} href={figurePath(base, hash)} target="_blank" rel="noopener noreferrer">Open figure {i+1}</a>)}</>}
     {sections.map(([title, text]) => text && <Fragment key={title}><h3>{title}</h3><pre>{text}</pre></Fragment>)}
+    {data.environment && <p className="muted">Kernel environment: {data.environment}</p>}
     {data.isolation && <p className="muted">Kernel isolation: {data.isolation}</p>}
   </>;
 }

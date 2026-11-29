@@ -17,6 +17,7 @@ from typing import Any, ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from bioquorum.core.comparison import ComparisonSpec
 from bioquorum.core.enums import (
     Actor,
     ArtifactKind,
@@ -1052,3 +1053,39 @@ class ProgramBundleExported(EventPayload):
     material_version_ids: list[str]
     session_bundle_ids: list[str]
     manifest_hash: str
+
+
+@register
+class ComparisonPlanned(EventPayload):
+    event_type: ClassVar[str] = "comparison_planned"
+    comparison_id: str
+    spec: ComparisonSpec
+    source: RunStarted
+    prefix_run_ids: list[str] = Field(default_factory=list)
+    frozen_inputs: dict[str, DataRef] = Field(default_factory=dict)
+
+
+@register
+class ComparisonArmStarted(EventPayload):
+    event_type: ClassVar[str] = "comparison_arm_started"
+    comparison_id: str
+    arm: int = Field(ge=0)
+    attempt_id: str
+    session_id: str
+
+
+@register
+class ComparisonArmFinished(EventPayload):
+    event_type: ClassVar[str] = "comparison_arm_finished"
+    comparison_id: str
+    arm: int = Field(ge=0)
+    attempt_id: str
+    run_id: str | None
+    error: str | None = Field(default=None, min_length=1, max_length=2000)
+    elapsed_s: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def outcome(self) -> Self:
+        if self.run_id is None and self.error is None:
+            raise ValueError("An arm must record a run or an execution failure")
+        return self

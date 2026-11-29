@@ -191,6 +191,7 @@ Event(
 | 产物 | `file_registered`, `artifact_version_created`, `artifact_status_changed` |
 | 结论 | `claim_extracted`, `claim_status_changed` |
 | 审查 | `review_started`, `review_finding`, `review_finished`, `finding_resolved` |
+| 方法比较 | `comparison_planned`, `comparison_arm_started`, `comparison_arm_finished` |
 | 复现 | `rerun_started`, `rerun_finished`, `replication_started`, `replication_finished`, `bundle_exported` |
 | 研究交互 | `turn_requested`, `turn_started`, `turn_resumed`, `turn_finished` |
 | 文献子任务 | `literature_started`, `literature_finished`, `subtask_started`, `subtask_finished` |
@@ -519,6 +520,8 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 
 ## 10. 未来方向（备注，不构成约束）
 
+2026-11-29，以下保留早期架构设想。1.0 后各项进入开发的顺序、复用边界和验收条件见[后续开发计划](post-1.0-roadmap.md)。
+
 > 2026-11-20：下面多数条目已排进 [ROADMAP](../ROADMAP.md) 的 v0.7 至 v0.12（R kernel、覆盖台账、研究线、查看器、并行子任务、Specialists）。ADR-028 至 032 引入的事件类型在实现时加入 §5.3；在那之前 §5.3 只列已注册的类型。
 
 - **Specialists**：markdown 定义的子 agent，可单独配模型和权限，支持并行（§6.6 的子任务机制稳定之后）。
@@ -591,3 +594,5 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 | 053 | [会话归档与恢复（不做单条会话物理删除）](adr/053-session-archive-and-restore.md) |
 | 054 | [受控的项目隔离环境装包（`install_packages`）](adr/054-isolated-package-install.md) |
 | 055 | [环境清单、认证与敏感运行记录](adr/055-environment-and-sensitive-records.md) |
+| 056 | [1.0 后的交付顺序与评测方法](adr/056-post-v1-priorities.md) |
+| 057 | [固定方法比较与运行证据](adr/057-method-comparisons.md) |

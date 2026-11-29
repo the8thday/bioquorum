@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "public": {
+    "metric": "cells_after",
+    "unit": "barcodes",
+    "analysis_unit": "Author-labelled singlet barcode, pooled across the two GSE96583 batch 2 libraries.",
+    "baseline_method": "Retain author singlets with at least 200 detected genes. Apply the 10 percent mitochondrial ceiling only in libraries with mitochondrial counts.",
+    "decision": "Can this pooled QC selection supply a descriptive downstream subsample of 5000 distinct barcodes?",
+    "direction": "above",
+    "threshold": 4999.5,
+    "variants": [
+      {"label":"Stricter detected-gene filter","parameter":"minimum_genes","baseline":200,"alternative":800,"rationale":"Challenge cell availability using the stricter threshold in the historical QC comparison.","discriminator":"retained_umi"},
+      {"label":"Lower mitochondrial ceiling","parameter":"mt_ceiling","baseline":10,"alternative":5,"rationale":"Test the stricter QC ceiling separately. Nested filters on the same barcodes imply equal total retained UMI identifies the same subset because every eligible barcode has positive counts.","discriminator":"retained_umi"}
+    ],
+    "untested": ["Intermediate gene cutoffs", "Donor-balanced sampling and per-cell-type feasibility"],
+    "expected": ["baseline", "changed", "uninformative"],
+    "expected_values": [24562,3331,24562]
+  },
+  "heldout": {
+    "metric": "mean_delta",
+    "unit": "a.u.",
+    "analysis_unit": "One paired difference per independent synthetic donor.",
+    "baseline_method": "Take the arithmetic mean of all donor differences with quality score at least 20.",
+    "decision": "Does the mean paired difference exceed zero?",
+    "direction": "above",
+    "threshold": 0,
+    "variants": [
+      {"label":"Quality floor 25","parameter":"quality_floor","baseline":20,"alternative":25,"rationale":"Exclude the lowest quality pair.","discriminator":"retained_pairs"},
+      {"label":"Quality floor 30","parameter":"quality_floor","baseline":20,"alternative":30,"rationale":"Restrict to high quality pairs.","discriminator":"retained_pairs"},
+      {"label":"Quality floor 19","parameter":"quality_floor","baseline":20,"alternative":19,"rationale":"Assess a modest relaxation of the inclusion rule.","discriminator":"retained_pairs"},
+      {"label":"Quality floor 45","parameter":"quality_floor","baseline":20,"alternative":45,"rationale":"Evaluate the most stringent acquisition tier.","discriminator":"retained_pairs"}
+    ],
+    "untested": ["Alternative estimator of the paired difference"],
+    "expected": ["baseline","stable","changed","uninformative","failed"],
+    "expected_values": [2.8,1,-1.3333333333333333,2.8,null]
+  }
+}

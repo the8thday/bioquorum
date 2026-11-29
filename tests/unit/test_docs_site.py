@@ -26,3 +26,16 @@ def test_offline_guide_links_resolve_under_a_subpath(tmp_path: Path):
     )
     assert "<title>BioQuorum · BioQuorum</title>" in readme
     assert (out / "assets/web/public/logo.svg").read_bytes() == logo.read_bytes()
+
+
+def test_offline_comparison_example_is_available_in_the_built_handbook(tmp_path):
+    repo = tmp_path / "repo"
+    docs = repo / "docs"
+    docs.mkdir(parents=True)
+    example = repo / "examples/v1.1/public.html"
+    example.parent.mkdir(parents=True)
+    example.write_text("<!doctype html><title>Method comparison</title>")
+    (docs / "index.md").write_text("[Open comparison](../examples/v1.1/public.html)")
+    out = tmp_path / "site"
+    build(repo, out)
+    assert (out / "assets/examples/v1.1/public.html").read_bytes() == example.read_bytes()

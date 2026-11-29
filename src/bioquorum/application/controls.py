@@ -781,8 +781,15 @@ class ResearchControls:
                 for e in events
                 if isinstance(p := e.parsed(), ev.ReplicationFinished)
             }
+            closed_arms = {
+                e.payload["attempt_id"] for e in events if e.type == "comparison_arm_finished"
+            }
             for event in events:
                 p = event.parsed()
+                if isinstance(p, ev.ComparisonArmStarted) and p.attempt_id not in closed_arms:
+                    from bioquorum.application.comparison_execution import recover_idle_arm
+
+                    await recover_idle_arm(self, sid, event)
                 note = "The previous process exited before completing the comparison."
                 if isinstance(p, ev.RerunStarted) and p.rerun_id not in reruns and p.claim_id:
                     await self._recover_calls(sid, events[event.seq + 1 :])

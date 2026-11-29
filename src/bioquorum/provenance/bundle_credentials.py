@@ -8,19 +8,19 @@ from zipfile import BadZipFile, ZipFile
 from bioquorum.policy.secrets import check_recordable_stream, require_recordable
 
 
-def _check_json(data: Any) -> None:
+def check_recordable_json(data: Any) -> None:
     """Inspect decoded strings too: a writer may have escaped part of a credential."""
     if isinstance(data, str):
         require_recordable(data)
     elif isinstance(data, list):
         for value in data:
-            _check_json(value)
+            check_recordable_json(value)
     elif isinstance(data, dict):
         for name, value in data.items():
             require_recordable(name)
             if not isinstance(value, (list, dict)):
                 require_recordable(json.dumps({name: value}, ensure_ascii=False))
-            _check_json(value)
+            check_recordable_json(value)
 
 
 def _check_members(archive: ZipFile, *, nested: bool = False) -> None:
@@ -28,7 +28,7 @@ def _check_members(archive: ZipFile, *, nested: bool = False) -> None:
         manifest = json.load(file)
     if not isinstance(manifest, dict):
         raise ValueError("Invalid research archive manifest")
-    _check_json(manifest)
+    check_recordable_json(manifest)
     stdout = {
         "objects/" + row["stdout_sha256"]
         for row in manifest.get("run_records", ())
@@ -50,10 +50,10 @@ def _check_members(archive: ZipFile, *, nested: bool = False) -> None:
             elif name == "conversation.jsonl":
                 for line in stream:
                     require_recordable(line.decode("utf-8"))
-                    _check_json(json.loads(line))
+                    check_recordable_json(json.loads(line))
             elif name.endswith(".json"):
                 # Text annotations and evidence may themselves contain quoted JSON strings.
-                _check_json(json.load(stream))
+                check_recordable_json(json.load(stream))
             else:
                 known_text = (
                     name in stdout

@@ -146,51 +146,81 @@ class NoArguments(BaseModel):
     pass
 
 
+async def replay_cells(
+    ctx: ToolContext,
+    chain: Sequence[ev.RunStarted],
+    writes: dict[str, dict[str, str]],
+    *,
+    final_code: str | None = None,
+    attempts: dict[str, str] | None = None,
+) -> ToolResult:
+    """Replay an authorized cell chain, optionally evaluating a new final-cell choice."""
+    stage_inputs(ctx.workdir, ctx.require_cas(), external_inputs(chain, writes))
+    runs = []
+    previous: dict[str, str] = {}
+    for start in chain:
+        comparison_target = final_code is not None and start.run_id == chain[-1].run_id
+        kernel = await ctx.require_kernels().get(ctx.session_id, start.language)
+        if start.language in previous and previous[start.language] != start.kernel_id:
+            await kernel.restart()
+        previous[start.language] = start.kernel_id
+        if final_code is None:
+            isolation_ok = kernel.isolation == start.isolation
+        else:
+            required = "bwrap" if start.isolation == "bwrap+net" else start.isolation
+            isolation_ok = (
+                kernel.isolation in ("bwrap", "seatbelt")
+                and required in (None, "none", kernel.isolation)
+                and not getattr(kernel, "synthetic", False)
+            )
+        if not isolation_ok or getattr(kernel, "environment", None) != start.environment:
+            return ToolResult.text(
+                "Recorded isolation or environment is unavailable", is_error=True
+            )
+        for name, ref in recorded_inputs([start]).items():
+            path = ctx.workdir / name
+            if (
+                path.resolve() != path
+                or not path.is_file()
+                or sha256_file(path) != ref.content_hash
+            ):
+                return ToolResult.text(
+                    "Recreated input differs from its recorded hash", is_error=True
+                )
+        result = await execute_run(
+            ctx,
+            final_code if comparison_target and final_code is not None else start.code,
+            language=start.language,
+            inputs=start.inputs,
+            input_paths=start.input_paths,
+            output_paths=tuple(writes.get(start.run_id, {})),
+            timeout=600,
+        )
+        if attempts is not None:
+            attempts[start.run_id] = result.run_id
+        if result.status.value != "ok":
+            reason = (result.error or result.status.value).splitlines()[0][:600]
+            return ToolResult.text(
+                f"Recorded cell {start.run_id} failed in run {result.run_id}: {reason}",
+                is_error=True,
+            )
+        runs.append(result.run_id)
+        if comparison_target:
+            continue
+        for name, digest in writes.get(start.run_id, {}).items():
+            path = ctx.workdir / input_path(name)
+            if path.resolve() != path or not path.is_file() or sha256_file(path) != digest:
+                return ToolResult.text(
+                    "Recreated output differs from its recorded hash", is_error=True
+                )
+    return ToolResult.text(json.dumps(runs))
+
+
 def replay_spec(
     chain: Sequence[ev.RunStarted], writes: dict[str, dict[str, str]] | None = None
 ) -> ToolSpec:
-    writes = writes or {}
-
     async def handler(args: NoArguments, ctx: ToolContext) -> ToolResult:
-        stage_inputs(ctx.workdir, ctx.require_cas(), external_inputs(chain, writes))
-        runs = []
-        previous: dict[str, str] = {}
-        for start in chain:
-            kernel = await ctx.require_kernels().get(ctx.session_id, start.language)
-            if start.language in previous and previous[start.language] != start.kernel_id:
-                await kernel.restart()
-            previous[start.language] = start.kernel_id
-            if (
-                kernel.isolation != start.isolation
-                or getattr(kernel, "environment", None) != start.environment
-            ):
-                return ToolResult.text(
-                    "Recorded isolation or environment is unavailable", is_error=True
-                )
-            for name, ref in recorded_inputs([start]).items():
-                if sha256_file(ctx.workdir / name) != ref.content_hash:
-                    return ToolResult.text(
-                        "Recreated input differs from its recorded hash", is_error=True
-                    )
-            result = await execute_run(
-                ctx,
-                start.code,
-                language=start.language,
-                inputs=start.inputs,
-                input_paths=start.input_paths,
-                output_paths=tuple(writes.get(start.run_id, {})),
-                timeout=600,
-            )
-            if result.status.value != "ok":
-                return ToolResult.text("A recorded cell failed in the fresh kernel", is_error=True)
-            for name, digest in writes.get(start.run_id, {}).items():
-                path = ctx.workdir / input_path(name)
-                if path.resolve() != path or not path.is_file() or sha256_file(path) != digest:
-                    return ToolResult.text(
-                        "Recreated output differs from its recorded hash", is_error=True
-                    )
-            runs.append(result.run_id)
-        return ToolResult.text(json.dumps(runs))
+        return await replay_cells(ctx, chain, writes or {})
 
     return ToolSpec(
         "replay_recorded_run",

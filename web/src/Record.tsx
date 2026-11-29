@@ -52,6 +52,7 @@ export function TurnCard({turn, animated, waiting, reopen}: {reopen?:(r:TurnRef)
 type Actions = {
   addReference?: (ref: TurnRef) => void;
   onEvidence: (answer: string, ref: EvidenceRef) => void;
+  onCompare?: (answer: string, claim: Claim) => void;
   onReview: (answer: string, online?: boolean) => void;
   onVerify: (claim: string, kind: "rerun" | "replication") => void;
 };
@@ -97,7 +98,7 @@ function problemLabel(text: string) {
   return null;
 }
 
-function ClaimRow({archived, addReference, parts, claim, sharedStatus, answer, example, verification, onEvidence, onVerify, resolveArtifact}:
+function ClaimRow({archived, addReference, parts, claim, sharedStatus, answer, example, verification, onEvidence, onVerify, onCompare, resolveArtifact}:
   Omit<AnswerProps, "onReview"> & {parts: Segment[]; claim?: Claim; sharedStatus?: boolean}) {
   const status = claim?.status ?? "unverified";
   const canVerify = !archived && claim?.has_calculation && !answer.inherited && !example &&
@@ -118,6 +119,8 @@ function ClaimRow({archived, addReference, parts, claim, sharedStatus, answer, e
     {claim?.needs_review && <span className="review-notice">Needs review</span>}
     {claim?.replacement_claim_id && claim.replacement_session_id && <a className="replacement-link"
       href={"?session="+encodeURIComponent(claim.replacement_session_id)+"#claim-"+encodeURIComponent(claim.replacement_claim_id)}>View corrected claim</a>}
+    {!example && !answer.inherited && claim && onCompare && claim.segments.some(s => s.ref?.type === "value") &&
+      <button className="quiet" onClick={() => onCompare(answer.id, claim)}>Compare methods</button>}
     {claim && addReference && <button className="quiet" onClick={() => addReference({kind:"claim",id:claim.id})}>Quote claim</button>}
     {claim?.findings.map((f, i) => <p key={i} className={"muted " + (f.severity === "error" ? "error" : "warning")}>
       {f.check} · {f.evidence}</p>)}

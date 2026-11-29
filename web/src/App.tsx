@@ -7,6 +7,7 @@ import { Onboarding } from "./Onboarding";
 import { answerArtifact, Artifacts, Upload, type Product } from "./Artifacts";
 import { ActivityFeed } from "./Activity";
 import { Composer, permissionLabels } from "./Composer";
+import { ComparisonsDialog } from "./Comparisons";
 import { EvidenceDialog, readEvidence } from "./Evidence";
 import { AnswerCard, TurnCard } from "./Record";
 import { AuditDialog, NameDialog, NoteDialog, ReplicationDialog, type Audit, type Estimate, type Note } from "./SessionDialogs";
@@ -19,7 +20,7 @@ import { ResearchTools, type ToolDestination } from "./ResearchTools";
 import { SettingsDialog, type SettingsSection } from "./Settings";
 import { UsageDialog } from "./Usage";
 import { useRecord } from "./useRecord";
-import type { DraftReference, EvidenceRef, PermissionMode, Project, ReasoningEffort, Snapshot, TurnRef } from "./types";
+import type { Claim, DraftReference, EvidenceRef, PermissionMode, Project, ReasoningEffort, Snapshot, TurnRef } from "./types";
 import { Icon } from "./Icon";
 import { BrandMark } from "./BrandMark";
 import { InboxNotifications } from "./InboxNotifications";
@@ -30,6 +31,7 @@ import type { Section } from "./Extensions";
 import plate from "./radiolaria.webp";
 
 type Modal = {kind: "inbox" | "tasks" | "new" | "fork" | "usage" | "context" | "permissions" | "research-tools" | "model-settings" | "chat-settings"} | {kind:"settings"; section?:SettingsSection} | {kind:"rename" | "archive"; id:string; title:string} | {kind:"preferences"; section:Section} | {kind: "audit"; data: Audit} | {kind: "note"; data: Note}
+  | {kind: "comparisons"; target?: {answer: string; claim: Claim}}
   | {kind: "evidence"; claimIds:string[]; item: TurnRef; data: Awaited<ReturnType<typeof readEvidence>>}
   | {kind: "replication"; path: string; estimate: Estimate};
 
@@ -366,6 +368,7 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
       verification={record.verification} onEvidence={(answer, ref) => evidence(answer, ref).catch(report)}
       onlineReviewAvailable={!project.example && project.classification==="public"}
       onReview={(answer,online) => mutate("/answers/" + answer + "/review", {online_citations:!!online}).catch(report)}
+      onCompare={(answer, claim) => setModal({kind:"comparisons",target:{answer, claim}})}
       onVerify={(claim, kind) => verify(claim, kind).catch(report)}/>})),
     ...Array.from(groups,([key,group])=>({seq:group.seq,view:<div className="result-links" aria-label="Research results" role="group" key={"products-"+key}>
       {group.items.map(p=><button key={p.id} className="result-link" aria-label={"Open "+p.name} title={p.preview+" · v"+p.version} onClick={()=>openResult(p)}>
@@ -428,6 +431,7 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
     <div className="title-row"><h1 id="session-name" tabIndex={-1}>{title}</h1>
     {id && <div className="session-tools" ref={actionsRef}><button className="icon-button" aria-label="Session actions" aria-expanded={actionsOpen} onClick={() => setActionsOpen(v => !v)}><Icon name="more"/></button>
       {actionsOpen && <div className="record-actions" onClick={() => setActionsOpen(false)}>
+      {!project.example && <button className="quiet" onClick={() => setModal({kind:"comparisons"})}>Method comparisons</button>}
       <button className="quiet" onClick={() => request<Audit>(base + "/audit").then(data => setModal({kind: "audit", data})).catch(report)}>Audit log</button>
       {!project.example && <button className="quiet" onClick={() => setModal({kind: "permissions"})}>Permissions{record?.session_grants?.length ? ` (${record.session_grants.length})` : ""}</button>}
       {project.project_notes && <button className="quiet" onClick={() => request<Note>(base + "/project-note").then(data =>
@@ -530,6 +534,7 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
             await select(modal.id === id ? "" : id, false, modal.id !== id && !id);
           } catch (e) { close(); report(e); }
         }}>Archive session</button></div></Dialog>}
+    {modal?.kind === "comparisons" && <ComparisonsDialog base={base} target={modal.target} archived={isArchived} close={close}/>}
     {modal?.kind === "evidence" && <EvidenceDialog claimIds={modal.claimIds} openFigure={hash=>{
       const file=products.find(p=>p.run===modal.item.id && p.hash===hash && p.preview==="figure");
       if(file){close();openResult(file);}

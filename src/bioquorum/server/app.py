@@ -39,6 +39,7 @@ from bioquorum.core.enums import Classification
 from bioquorum.provenance.cas import IntegrityError
 from bioquorum.runtime.sandbox import Isolation, IsolationUnavailable
 from bioquorum.server.accounts import account_routes
+from bioquorum.server.comparisons import comparison_routes
 from bioquorum.server.programs import program_routes
 from bioquorum.server.recompute import recompute_routes
 from bioquorum.server.request_body import Empty
@@ -815,6 +816,7 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
             *([] if controls.demo else [Mount("/example", app=offline_example)]),
             Route("/assets/{asset}", asset),
             *program_routes(controls),
+            *comparison_routes(controls),
             *recompute_routes(controls),
             Route("/api/extensions", project_extensions, methods=["GET", "POST"]),
             Route("/api/settings/openai-models/{name}", openai_models, methods=["POST"]),

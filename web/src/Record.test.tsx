@@ -194,3 +194,41 @@ describe("brand mark", () => {
     expect(html.indexOf("answer-artifacts")).toBeLessThan(html.indexOf("Run review"));
   });
 });
+
+it("opens method comparisons on local named values, including read-only archived records", () => {
+  const segments = [{text: "4", ref: {type: "value" as const, name: "effect", run_id: "run"}}];
+  const claim = {id: "claim", status: "grounded", has_calculation: true, findings: [], segments};
+  const answer: Answer = {id: "answer", seq: 4, inherited: false, review_limitations: [],
+    paragraphs: [{segments, unbound: []}], claims: [claim]};
+  const render = (inherited: boolean) => renderToStaticMarkup(<AnswerCard
+    answer={{...answer, inherited}} archived example={false} verification={[]} onCompare={() => {}}
+    onEvidence={() => {}} onReview={() => {}} onVerify={() => {}}/>);
+  expect(render(false)).toContain("Compare methods");
+  expect(render(true)).not.toContain("Compare methods");
+});
+
+it("shows an earlier visible result alongside plan timing and keeps failed settings in the denominator", async () => {
+  const {ComparisonResult} = await import("./Comparisons");
+  const entry = {
+    comparison_id:"plan", session_id:"study", created_at:"2026-11-29", claim_text:"Effect is 4.",
+    source_value:4, prior_comparison_results:["earlier-plan"], summary:{planned_variants:1,extra_runs:2,failed:1},
+    spec:{claim_id:"claim",run_id:"original",metric:"effect",unit:"counts",analysis_unit:"donor",
+      baseline_method:"Count filter",direction:"above" as const,threshold:2,origin:"prospective" as const,author:"Researcher",
+      variants:[{label:"Higher cutoff",parameter:"cutoff",baseline:4,alternative:5,rationale:"Filter low counts",discriminator:null}],
+      untested:["Lower cutoff"]},
+    rows:[{label:"Higher cutoff",run_id:null,status:"failed",value:null,unit:null,elapsed_s:null,reason:"No donors passed"}],
+  };
+  const html = renderToStaticMarkup(<ComparisonResult entry={entry} base="/comparisons" archived busy={false} execute={()=>{}}/>);
+  expect(html).toContain("Earlier comparison results were available");
+  expect(html).toContain("Failed alternatives · 1 of 1");
+  expect(html).toContain("No donors passed");
+  expect(html).toContain("Lower cutoff");
+  expect(html).not.toContain("Run comparison</button>");
+  const annotated = {...entry, spec:{...entry.spec,unit:null,unit_annotation:"counts",unit_basis:"Archived notebook legend"}};
+  const legacy = renderToStaticMarkup(<ComparisonResult entry={annotated} base="/comparisons" archived busy={false} execute={()=>{}}/>);
+  expect(legacy).toContain("No unit recorded by the run");
+  expect(legacy).toContain("Researcher annotation");
+  expect(legacy).toContain("Archived notebook legend");
+  expect(legacy).not.toContain("effect (counts)");
+
+});

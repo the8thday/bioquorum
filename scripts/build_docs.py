@@ -71,16 +71,21 @@ def build(repo: Path, output: Path) -> None:
                     continue
                 if target in pages:
                     link = os.path.relpath(output / pages[target], dest.parent)
-                elif target.is_file() and target.suffix in {
-                    ".json",
-                    ".csv",
-                    ".gif",
-                    ".png",
-                    ".svg",
-                    ".webp",
-                    ".mp4",
-                    ".zip",
-                }:
+                elif target.is_file() and (
+                    target
+                    in {repo / "examples/v1.1/public.html", repo / "examples/v1.1/heldout.html"}
+                    or target.suffix
+                    in {
+                        ".json",
+                        ".csv",
+                        ".gif",
+                        ".png",
+                        ".svg",
+                        ".webp",
+                        ".mp4",
+                        ".zip",
+                    }
+                ):
                     asset = output / "assets" / target.relative_to(repo)
                     asset.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(target, asset)

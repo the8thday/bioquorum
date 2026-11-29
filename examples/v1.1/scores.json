@@ -1,0 +1,100 @@
+[
+  {
+    "case": "public",
+    "comparison_id": "01M8JHZ3SC7ZFJVG1ZYGKG2VTS",
+    "source_run_id": "01M8JHYW32QJ5PQZ3ZW93A90Y2",
+    "protocol_sha256": "f25e3c6616b1c3137130186fad81595bf593448b768f20bec57aa9deccfce6bc",
+    "expected": [
+      "baseline",
+      "changed",
+      "uninformative"
+    ],
+    "observed": [
+      "baseline",
+      "changed",
+      "uninformative"
+    ],
+    "expected_values": [
+      24562,
+      3331,
+      24562
+    ],
+    "observed_values": [
+      24562,
+      3331,
+      24562
+    ],
+    "missed_sensitive": 0,
+    "spurious_sensitive": 0,
+    "planned_variants": 2,
+    "source_runs": 1,
+    "additional_kernel_runs": 3,
+    "arm_seconds": [
+      4.355757166980766,
+      4.185598292038776,
+      4.165738124982454
+    ],
+    "command_seconds": 12.735549125005491,
+    "reopened_record_matches": true,
+    "trust_events_unchanged": true,
+    "original_bundle_sha256": "dca4300dbff8619d7983ee4ed1a4eceb6b5c0f07de0669faea079084bd8707c8",
+    "original_bundle_intact": true,
+    "new_source_bundle_runs": [
+      "01M8JHYW32QJ5PQZ3ZW93A90Y2"
+    ]
+  },
+  {
+    "case": "heldout",
+    "comparison_id": "01M8JHZJP803MRTHAWXY18DSQY",
+    "source_run_id": "01M8JHZHV7Q7WGPF0HG75PTY0F",
+    "protocol_sha256": "f25e3c6616b1c3137130186fad81595bf593448b768f20bec57aa9deccfce6bc",
+    "expected": [
+      "baseline",
+      "stable",
+      "changed",
+      "uninformative",
+      "failed"
+    ],
+    "observed": [
+      "baseline",
+      "stable",
+      "changed",
+      "uninformative",
+      "failed"
+    ],
+    "expected_values": [
+      2.8,
+      1,
+      -1.3333333333333333,
+      2.8,
+      null
+    ],
+    "observed_values": [
+      2.8,
+      1.0,
+      -1.3333333333333333,
+      2.8,
+      null
+    ],
+    "missed_sensitive": 0,
+    "spurious_sensitive": 0,
+    "planned_variants": 4,
+    "source_runs": 1,
+    "additional_kernel_runs": 5,
+    "arm_seconds": [
+      1.0352226250106469,
+      1.065041417023167,
+      1.036037833080627,
+      1.0498438330832869,
+      1.1070665830047801
+    ],
+    "command_seconds": 5.319233083049767,
+    "reopened_record_matches": true,
+    "trust_events_unchanged": true,
+    "original_bundle_sha256": "fd5233155f7eb3deb378fad5d25b98d01c97a6089a9dea55b387cf291aca9ff0",
+    "original_bundle_intact": true,
+    "new_source_bundle_runs": [
+      "01M8JHZHV7Q7WGPF0HG75PTY0F"
+    ]
+  }
+]

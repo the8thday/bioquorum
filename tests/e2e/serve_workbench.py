@@ -153,7 +153,11 @@ with TemporaryDirectory() as directory, socket.socket() as sock:
             chatgpt_plan.directory = lambda: Path(directory) / "test-accounts"
             os.environ["OPENAI_API_KEY"] = "offline-test-placeholder"
         project_library.library_root = lambda: Path(directory) / ".bioquorum" / "test-library"
-    if os.environ.get("BQ_TEST_SCENARIO_D"):
+    if os.environ.get("BQ_TEST_COMPARISONS"):
+        from comparison_fixture import comparison_fixture
+
+        controls, *_ = comparison_fixture(Path(directory), unit=None)
+    elif os.environ.get("BQ_TEST_SCENARIO_D"):
         from scenario_d_fixture import scenario_d_controls
 
         controls = scenario_d_controls(directory)

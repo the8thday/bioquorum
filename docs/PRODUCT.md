@@ -124,8 +124,8 @@ BioQuorum 就是要回答这三个问题。三个问题背后是同一件事：*
 | Web 工作台 | 启动本地服务，自动打开浏览器；以研究记录为中心 | v0.3 |
 | `uvx bioquorum` / `pip install bioquorum` | 一条命令安装，不需要 Node | v0.3 |
 | Docker 镜像 | 部署到团队服务器 | v0.6 |
-| Python SDK | 在代码里调用 | v0.6+ |
-| 桌面应用（Tauri） | 一键安装 | v1.0 之后 |
+| Python SDK | 从脚本调用有兼容承诺的研究接口 | [v1.5 计划](post-1.0-roadmap.md) |
+| 桌面应用（Tauri） | 一键安装 | [v1.6 计划](post-1.0-roadmap.md) |
 
 ## 9. 信息架构
 

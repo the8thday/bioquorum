@@ -84,6 +84,8 @@ NON_SOURCE_TOOLS = {
     "request_plan_deviation",
     "replay_recorded_run",
     "stage_blind_inputs",
+    "plan_comparison",
+    "compare_method_arm",
     "export_research_bundle",
     "open_skill",
     "read_program_context",
