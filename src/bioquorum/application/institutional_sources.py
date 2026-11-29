@@ -36,10 +36,14 @@ if TYPE_CHECKING:
 _FIXTURE = Path(__file__).with_name("examples") / "institutional-sources.json"
 
 
+class SourceConfigurationError(ValueError):
+    """A project selection or its user-owned gateway mapping is invalid."""
+
+
 def _configs(ws: workspace.Workspace) -> dict[str, SourceConfig]:
     local = ws.config.get("institutional_sources", {})
     if not isinstance(local, dict):
-        raise ValueError("Invalid institutional source configuration")
+        raise SourceConfigurationError("Invalid institutional source configuration")
     try:
         output = {}
         trusted: dict | None = None
@@ -78,13 +82,15 @@ def _configs(ws: workspace.Workspace) -> dict[str, SourceConfig]:
             )
             output[alias] = config
     except (ValueError, TypeError, OSError, AttributeError):
-        raise ValueError(
+        raise SourceConfigurationError(
             "Invalid institutional source configuration or user-owned gateway mapping"
         ) from None
     return output
 
 
 def permitted_sources(ws: workspace.Workspace) -> list[dict]:
+    if not ws.institutional_sources_configured:
+        return []
     return [
         {
             "source_id": alias,
@@ -107,6 +113,8 @@ def _current_workspace(controls: ResearchControls) -> workspace.Workspace:
 
 
 def sources(controls: ResearchControls) -> list[dict]:
+    if controls.demo or not controls.ws.institutional_sources_configured:
+        return []
     return permitted_sources(_current_workspace(controls))
 
 
@@ -139,9 +147,11 @@ def _policy(ws: workspace.Workspace, alias: str):
 async def _read(
     controls: ResearchControls, alias: str, query: Query, expected_source_instance: str | None
 ) -> tuple[ReadResult, list[SourceSnapshot]]:
+    if controls.demo or not controls.ws.institutional_sources_configured:
+        raise LookupError("Institutional source is unavailable for this project")
     ws = _current_workspace(controls)
     config = _configs(ws).get(alias)
-    if config is None or controls.demo:
+    if config is None:
         raise LookupError("Institutional source is unavailable for this project")
     if expected_source_instance is not None and expected_source_instance != config.instance:
         raise ValueError("The configured source instance changed. Select the source again.")

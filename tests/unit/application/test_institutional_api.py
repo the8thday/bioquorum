@@ -68,3 +68,99 @@ async def test_explicit_source_selection_stays_in_its_line_and_scope(tmp_path):
         assert any(row["status"] == "withdrawn" for row in catalog)
         assert (await client.post(base + "/close", json={})).is_success
         assert not (await client.post(address, json=choice)).is_success
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("global_selector", ["", '[institutional_sources.lims]\nmode="gateway"\n'])
+async def test_ordinary_project_never_discovers_user_gateways(
+    tmp_path, monkeypatch, global_selector
+):
+    from bioquorum.application import institutional_sources, workspace
+
+    root = tmp_path / "ordinary"
+    init_project(root)
+    user = tmp_path / "operator.toml"
+    user.write_text('[institutional_gateways.lims]\nkind="lims"\n' + global_selector)
+    ws = workspace.load(root, global_config=user)
+    controls = ResearchControls(ws)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("An ordinary project attempted institutional discovery")
+
+    monkeypatch.setattr(institutional_sources, "permitted_sources", unexpected)
+    monkeypatch.setattr(institutional_sources, "_configs", unexpected)
+    origin = "http://127.0.0.1:8181"
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=create_app(controls, "127.0.0.1:8181")),
+        headers={"Origin": origin},
+        base_url=origin,
+    ) as client:
+        bootstrap = await client.get("/api/sessions")
+        assert bootstrap.json()["institutional_sources_configured"] is False
+        assert (await client.get("/api/settings")).is_success
+        assert (await client.get("/api/institutional-sources")).json() == {"sources": []}
+        denied = await client.post(
+            "/api/institutional-sources/lims/search",
+            json={"source_project_id": "not-sent", "source_instance": "unavailable"},
+        )
+        assert denied.status_code == 404
+    assert not controls.store.read(
+        None, types=["institutional_read_authorized", "tool_call_requested"]
+    )
+
+
+@pytest.mark.anyio
+async def test_invalid_project_source_only_blocks_institutional_operations(tmp_path):
+    from bioquorum.application import workspace
+
+    root = tmp_path / "selected"
+    init_project(root)
+    (root / "bioquorum.toml").write_text(
+        '[institutional_sources.lims]\nmode="gateway"\n'
+        '[permissions]\nrevoked=[["connector","institution:lims"]]\n'
+    )
+    ws = workspace.load(root, global_config=tmp_path / "missing.toml")
+    controls = ResearchControls(ws)
+    origin = "http://127.0.0.1:8181"
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=create_app(controls, "127.0.0.1:8181")),
+        headers={"Origin": origin},
+        base_url=origin,
+    ) as client:
+        assert (await client.get("/api/sessions")).json()[
+            "institutional_sources_configured"
+        ] is True
+        diagnostic = await client.get("/api/institutional-sources")
+        assert diagnostic.status_code == 400 and "gateway mapping" in diagnostic.json()["detail"]
+        assert (await client.get("/api/settings")).is_success
+        update = await client.post(
+            "/api/settings",
+            json={"revision": None, "patch": {"permissions": {"revoked": [["execute", "python"]]}}},
+        )
+        assert update.is_success, update.text
+        assert ["connector", "institution:lims"] in ws.config["permissions"]["revoked"]
+        assert (await client.get("/api/institutional-sources")).status_code == 400
+
+
+@pytest.mark.anyio
+async def test_seeded_sources_are_advertised_without_discovery_even_for_an_offline_gateway(
+    tmp_path, monkeypatch
+):
+    from bioquorum.application import institutional_sources
+
+    ws = init_project(tmp_path)
+    ws.config["institutional_sources"] = {"lab": {"mode": "gateway"}}
+
+    def unexpected(*_):
+        pytest.fail("Bootstrap should inspect the project declaration only")
+
+    monkeypatch.setattr(institutional_sources, "_configs", unexpected)
+    for demo in (False, True):
+        c = ResearchControls(ws, demo=demo)
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=create_app(c, "127.0.0.1:8181")),
+            base_url="http://127.0.0.1:8181",
+        ) as client:
+            assert (await client.get("/api/sessions")).json()[
+                "institutional_sources_configured"
+            ] is (not demo)

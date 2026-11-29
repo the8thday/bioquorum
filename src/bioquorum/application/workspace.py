@@ -165,6 +165,11 @@ class Workspace:
     base_config: dict[str, Any] | None = None
     user_config_path: Path | None = None
 
+    @property
+    def institutional_sources_configured(self) -> bool:
+        """An explicit project selection, including a malformed one that needs a diagnostic."""
+        return self.config.get("institutional_sources", {}) != {}
+
     def public_sources_enabled(self, *, standard_registry: bool = True) -> bool:
         # Injected registries pin the tool set for offline examples and controlled runs.
         default = standard_registry and self.classification == Classification.PUBLIC
@@ -510,6 +515,9 @@ def load(start: Path, *, global_config: Path | None = None) -> Workspace:
     global_config = global_config or global_config_path()
     if global_config.is_file():
         config = tomllib.loads(global_config.read_text(encoding="utf-8"))
+        # Gateway mappings remain in the user file. Only a project's own selector opts it in.
+        config.pop("institutional_gateways", None)
+        config.pop("institutional_sources", None)
     cfg = root / CONFIG_FILE
     if cfg.is_file():  # project settings override global ones
         config = _merge(config, tomllib.loads(cfg.read_text(encoding="utf-8")))

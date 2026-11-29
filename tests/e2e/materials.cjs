@@ -3,6 +3,12 @@ const { readFile } = require("node:fs/promises");
 
 module.exports = async function materials(page) {
   page.setDefaultTimeout(8000);
+  const sourceRequests = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path.includes("/institutional-sources")) sourceRequests.push(path);
+  });
+  await page.reload();
   const button = (name) => page.getByRole("button", {name, exact:true});
   const file = (text) => ({name:"samples.csv", mimeType:"text/csv", buffer:Buffer.from(text)});
   const row = (version) => page.getByRole("article", {name:`samples.csv, version ${version}`});
@@ -20,6 +26,9 @@ module.exports = async function materials(page) {
   await page.getByLabel("Research line", {exact:true}).getByRole("option", {name:"Assay validation",exact:true}).waitFor({state:"attached"});
   await button("Add current session").click();
   await page.getByText("Current session is in this research line.").waitFor();
+  await button("Register material").waitFor();
+  assert.equal(await button("Browse institutional sources").count(), 0);
+  assert.equal(await page.getByText(/institutional sources|source settings/i).count(), 0);
   await button("Register material").click();
   await page.getByLabel("Material file", {exact:true}).setInputFiles(file("name\nA\n"));
   await page.getByLabel("Material type").selectOption("vendor_delivery");
@@ -89,5 +98,6 @@ module.exports = async function materials(page) {
   await page.getByRole("option",{name:"Independent research",exact:true}).waitFor({state:"attached"});
   await page.goBack();
   await row(2).getByText("Batch recalled").waitFor();
+  assert.deepEqual(sourceRequests, []);
   console.log("Verified material registration, same-name versions, withdrawal, downloads, reload and project isolation");
 };

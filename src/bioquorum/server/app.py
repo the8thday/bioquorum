@@ -292,6 +292,9 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
                 "project_permissions": controls.project_permissions(),
                 "onboarding": onboarding.overview(controls),
                 "kernel_notice": kernel_notice(),
+                "institutional_sources_configured": (
+                    not controls.demo and controls.ws.institutional_sources_configured
+                ),
                 "classification": controls.ws.classification.value,
                 "sessions": controls.sessions(request.query_params.get("q", "")),
                 "archived_sessions": controls.archived_sessions(request.query_params.get("q", "")),

@@ -60,7 +60,14 @@ class SettingsEdit(BaseModel):
 def _grants(ws: Workspace):
     original = replace(ws, config={**ws.config, "permissions": {}})
     policy = default_permissions(original, allow=[], servers=ws.mcp_servers())
-    for source in institutional_sources.permitted_sources(ws):
+    if not ws.institutional_sources_configured:
+        return policy.grants()
+    try:
+        sources = institutional_sources.permitted_sources(ws)
+    except institutional_sources.SourceConfigurationError:
+        # The dedicated source endpoint diagnoses this optional configuration.
+        sources = []
+    for source in sources:
         policy.grant(
             PermissionClass.CONNECTOR,
             f"institution:{source['source_id']}",
@@ -282,12 +289,28 @@ def _validate(ws: Workspace, patch: dict[str, dict[str, Any]]) -> dict:
     if "permissions" in patch:
         permissions = patch["permissions"]
         pairs = [[g.permission.value, g.target] for g in _grants(ws)]
+        # The UI submits a replacement for the visible permissions. Preserve old source
+        # revocations when their source is disabled, outside clearance, or misconfigured.
+        hidden = [
+            entry
+            for entry in ws.config.get("permissions", {}).get("revoked", [])
+            if len(entry) == 2
+            and entry[0] == "connector"
+            and entry[1].startswith("institution:")
+            and entry not in pairs
+        ]
         if (
             set(permissions) != {"revoked"}
             or not isinstance(permissions["revoked"], list)
-            or any(v not in pairs for v in permissions["revoked"])
+            or any(v not in pairs and v not in hidden for v in permissions["revoked"])
         ):
             raise ValueError("Unknown permission")
+        patch["permissions"] = {
+            "revoked": [
+                *permissions["revoked"],
+                *(v for v in hidden if v not in permissions["revoked"]),
+            ]
+        }
     config = settings_overlay(ws.config, patch)
     candidate = replace(ws, config=config)
     if "classification" in details:

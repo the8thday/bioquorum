@@ -186,6 +186,7 @@ function LineMaterials({program,openSession,...props}: Props & {program:Program;
   const details = useRead<Program & {sessions:{id:string}[]}>(base, revision);
   const history = useRead<{versions:MaterialVersion[]}>(path, revision);
   const editable = details.value && details.value.status !== "closed";
+  const canBrowseSources = editable && props.project.institutional_sources_configured === true;
   const attached = details.value?.sessions.some(s => s.id === props.currentSession);
   async function attach() {
     setBusy(true); setError("");
@@ -202,14 +203,15 @@ function LineMaterials({program,openSession,...props}: Props & {program:Program;
       editable && props.currentSession && <button className="quiet" disabled={busy} onClick={attach}>Add current session</button>}
     {failure && <p role="alert" className="error">{failure} <button className="quiet" onClick={() => {setError("");setRevision(v=>v+1);}}>Refresh</button></p>}
     <div className="material-heading"><h2>Registered materials</h2>
-      {editable && <button className="quiet" onClick={()=>setSourceDialog({})}>Browse institutional sources</button>}
+      {canBrowseSources && <button className="quiet" onClick={()=>setSourceDialog({})}>Browse institutional sources</button>}
       {editable && (props.project.sessions.length ?
         <button className="primary" onClick={()=>setEdit({action:"register"})}>Register material</button> :
         <button className="quiet" onClick={props.newSession}>Create a session for uploads</button>)}
     </div>
     {history.value ? <MaterialHistory versions={history.value.versions} base={path}
-      editable={!!editable} onEdit={setEdit} inspect={setInspected} reviewSource={initial=>setSourceDialog({initial})}/> : !failure && <p role="status">Loading materials…</p>}
-    {sourceDialog && <InstitutionalSourceDialog name={program.name} programBase={base} initial={sourceDialog.initial}
+      editable={!!editable} onEdit={setEdit} inspect={setInspected}
+      reviewSource={canBrowseSources ? initial=>setSourceDialog({initial}) : undefined}/> : !failure && <p role="status">Loading materials…</p>}
+    {canBrowseSources && sourceDialog && <InstitutionalSourceDialog name={program.name} programBase={base} initial={sourceDialog.initial}
       close={()=>setSourceDialog(null)} saved={()=>{setSourceDialog(null);setRevision(v=>v+1);}}/>}
     {inspected && <ImpactDialog row={inspected} versions={history.value?.versions ?? []} base={path} editable={!!editable} close={()=>setInspected(undefined)} repair={openSession}/>}
     {edit && <MaterialEditor {...props} base={path} edit={edit} close={()=>setEdit(null)} saved={()=>{setEdit(null);setRevision(v=>v+1);}}/>}

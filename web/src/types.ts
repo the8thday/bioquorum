@@ -4,6 +4,7 @@ export type PermissionMode = "ask" | "auto" | "full";
 export interface Project {
   first_pass?:boolean;
   literature_subtasks?:boolean;
+  institutional_sources_configured?:boolean;
   project: string;
   instructions?: string;
   classification: string;

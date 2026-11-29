@@ -74,5 +74,24 @@ module.exports = async function institutional(page) {
   await note.waitFor();
   await page.setViewportSize({width:390,height:844});
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  // Older project responses lack the capability flag. Stored provenance still renders.
+  await page.route("**/api/sessions", async route => {
+    const response = await route.fetch();
+    const project = await response.json();
+    delete project.institutional_sources_configured;
+    await route.fulfill({response, json:project});
+  });
+  const sourceRequests = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path.includes("/institutional-sources")) sourceRequests.push(path);
+  });
+  await page.reload();
+  await note.getByText(/STUDY-01 \/ S-001/).waitFor();
+  await note.getByText("How to verify", {exact:true}).waitFor();
+  await button("Register material").waitFor();
+  assert.equal(await button("Review source revisions").count(),0);
+  assert.equal(await button("Browse institutional sources").count(),0);
+  assert.deepEqual(sourceRequests, []);
   console.log("Institutional records: explicit scoped selection, revision, withdrawal, reference-only review and project permission revocation passed");
 };
