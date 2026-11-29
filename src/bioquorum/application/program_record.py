@@ -266,6 +266,7 @@ _FIELDS = {
     "claim_status_changed": ("claim_id", "from_status", "to_status", "trigger"),
     "decision_recorded": ("text", "claims", "decision_id"),
     "decision_revised": ("text", "claims", "decision_id", "prior_revision"),
+    "institutional_revision_imported": ("metadata", "prior_version_id", "ref", "input_path"),
     "material_registered": ("source", "kind", "upload_event_id"),
     "material_superseded": ("source", "reason", "prior_version_id"),
     "material_withdrawn": ("reason", "version_id"),
@@ -347,6 +348,8 @@ async def export(controls: ResearchControls, pid: str) -> Path:
                 archive.writestr("records.json", data)
                 digests["records.json"] = sha256_bytes(data)
                 for material in summary["materials"]:
+                    if not material["content_available"]:
+                        continue
                     path, _ = materials.download(controls, pid, material["id"])
                     name = "objects/" + material["hash"]
                     if name not in digests:

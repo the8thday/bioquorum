@@ -9,7 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from bioquorum.application import model_setup
+from bioquorum.application import institutional_sources, model_setup
 from bioquorum.application.controls import ConflictError, ResearchControls
 from bioquorum.application.environment import package_inventory
 from bioquorum.application.workspace import (
@@ -21,11 +21,12 @@ from bioquorum.application.workspace import (
     settings_overlay,
 )
 from bioquorum.core import events as ev
-from bioquorum.core.enums import Actor, Classification, ModelRole, PermissionClass
+from bioquorum.core.enums import Actor, Classification, ModelRole, PermissionClass, PermissionScope
 from bioquorum.models.routing import Router
 from bioquorum.policy.classification import allows
 from bioquorum.policy.secrets import redact
 from bioquorum.runtime.sandbox import IsolationUnavailable
+from bioquorum.storage.events import InstitutionalClearanceError
 from bioquorum.tools.context import ToolContext
 from bioquorum.tools.invoke import invoke
 from bioquorum.tools.spec import ToolResult, ToolSpec
@@ -58,7 +59,15 @@ class SettingsEdit(BaseModel):
 
 def _grants(ws: Workspace):
     original = replace(ws, config={**ws.config, "permissions": {}})
-    return default_permissions(original, allow=[], servers=ws.mcp_servers()).grants()
+    policy = default_permissions(original, allow=[], servers=ws.mcp_servers())
+    for source in institutional_sources.permitted_sources(ws):
+        policy.grant(
+            PermissionClass.CONNECTOR,
+            f"institution:{source['source_id']}",
+            PermissionScope.PROJECT,
+            project_id=ws.project_id,
+        )
+    return policy.grants()
 
 
 def _environment(ws: Workspace) -> dict:
@@ -329,6 +338,8 @@ def save(controls: ResearchControls, edit: SettingsEdit) -> dict:
             actor=Actor.USER,
             session_id=None,
         )
+    except InstitutionalClearanceError as exc:
+        raise ConflictError(str(exc)) from None
     except ValueError:
         raise ConflictError("Project settings changed. Reopen settings and try again.") from None
     ws.config = config

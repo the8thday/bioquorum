@@ -17,10 +17,11 @@ from bioquorum.core.enums import Actor, FindingStatus, RunStatus, SessionStatus
 from bioquorum.core.events import Event, EventPayload
 from bioquorum.core.status import VerificationStatus
 from bioquorum.storage import db as t
-from bioquorum.storage.projections.materials import apply_material
+from bioquorum.storage.projections.materials import apply_material, apply_source_revision
 
 Handler = Callable[[Connection, Event, Any], None]
 HANDLERS: dict[str, Handler] = {
+    ev.InstitutionalRevisionImported.event_type: apply_source_revision,
     ev.MaterialRegistered.event_type: apply_material,
     ev.MaterialSuperseded.event_type: apply_material,
     ev.MaterialWithdrawn.event_type: apply_material,

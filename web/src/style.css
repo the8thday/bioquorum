@@ -594,3 +594,9 @@ td,th { padding:5px 8px;border-bottom:1px solid var(--line);text-align:left; }
 .comparison-table th,.comparison-table td { padding:6px;text-align:left;border-bottom:1px solid var(--line); }
 #comparisons-dialog .actions { flex-wrap:wrap;align-items:center; }
 @media(max-width:540px) { .comparison-fields { grid-template-columns:1fr; } }
+
+#institutional-sources { width:min(640px,calc(100% - 24px));overflow-wrap:anywhere; }
+#institutional-sources select {display:block;width:100%;}
+.source-row { border-top:1px solid var(--line);padding:12px 0; }
+.institution-details {display:grid;grid-template-columns:minmax(6rem,auto) minmax(0,1fr);gap:4px 12px;}
+.institution-details dd {margin:0;overflow-wrap:anywhere;}

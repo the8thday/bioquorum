@@ -6,7 +6,7 @@ from sqlalchemy.engine import Connection
 from bioquorum.core import events as ev
 from bioquorum.core.enums import Actor
 from bioquorum.storage import db
-from bioquorum.storage.materials import registered_uploads
+from bioquorum.storage.materials import registered_uploads, source_rows
 
 
 def apply_material(conn: Connection, event: ev.Event, p: ev.MaterialChange) -> None:
@@ -39,6 +39,8 @@ def apply_material(conn: Connection, event: ev.Event, p: ev.MaterialChange) -> N
         )
         if previous is None or previous["status"] != "active":
             raise ValueError("This material version is no longer active in this research line")
+        if previous["institution"]:
+            raise ValueError("Refresh this institutional material from its recorded source")
         if isinstance(p, ev.MaterialWithdrawn):
             conn.execute(
                 update(t)
@@ -82,6 +84,57 @@ def apply_material(conn: Connection, event: ev.Event, p: ev.MaterialChange) -> N
             source=p.source,
             reason=reason,
             status="active",
+            registered_at=event.ts.isoformat(),
+            registered_by=event.actor.value,
+        )
+    )
+
+
+def apply_source_revision(
+    conn: Connection, event: ev.Event, p: ev.InstitutionalRevisionImported
+) -> None:
+    """Bind the new source state and invalidate its predecessor in one transaction."""
+    if event.actor is not Actor.USER or event.session_id is not None:
+        raise ValueError("Only a researcher can import a source revision into a project")
+    revisions = source_rows(conn, p.project_id, p.program_id, p.metadata)
+    latest = revisions[-1] if revisions else None
+    if (latest["id"] if latest else None) != p.prior_version_id:
+        raise ValueError("The current source version changed; refresh before importing")
+    if latest and (
+        p.metadata.revision_seq <= latest["institution"]["revision_seq"]
+        or any(r["institution"]["revision"] == p.metadata.revision for r in revisions)
+    ):
+        raise ValueError("The source returned a stale, conflicting, or incompatible revision")
+    t = db.material_versions
+    withdrawn = p.metadata.status == "withdrawn"
+    reason = "Withdrawn at the source" if withdrawn else "Revised at the source"
+    if latest and latest["status"] == "active":
+        conn.execute(
+            update(t)
+            .where(t.c.id == latest["id"])
+            .values(
+                status="withdrawn" if withdrawn else "superseded",
+                withdrawal_reason=reason if withdrawn else None,
+            )
+        )
+    conn.execute(
+        t.insert().values(
+            id=event.id,
+            material_id=latest["material_id"] if latest else event.id,
+            project_id=p.project_id,
+            program_id=p.program_id,
+            version=len(revisions) + 1,
+            file_id=event.id if p.ref else None,
+            name=p.metadata.filename or p.metadata.record_id,
+            hash=p.ref.content_hash if p.ref else None,
+            classification=p.classification.value,
+            institution=p.metadata.model_dump(mode="json"),
+            input_path=p.input_path,
+            kind="experimental_data" if p.metadata.source_kind == "lims" else "other",
+            source=f"{p.metadata.source_id}/{p.metadata.source_project_id}/{p.metadata.record_id}@{p.metadata.revision}",
+            reason=reason if latest or withdrawn else None,
+            status="withdrawn" if withdrawn else "active",
+            withdrawal_reason=reason if withdrawn else None,
             registered_at=event.ts.isoformat(),
             registered_by=event.actor.value,
         )

@@ -153,7 +153,20 @@ with TemporaryDirectory() as directory, socket.socket() as sock:
             chatgpt_plan.directory = lambda: Path(directory) / "test-accounts"
             os.environ["OPENAI_API_KEY"] = "offline-test-placeholder"
         project_library.library_root = lambda: Path(directory) / ".bioquorum" / "test-library"
-    if os.environ.get("BQ_TEST_COMPARISONS"):
+    if os.environ.get("BQ_TEST_INSTITUTIONAL"):
+        project = init_project(Path(directory), classification=Classification.INTERNAL)
+        project.config["institutional_sources"] = {
+            name: {
+                "kind": kind,
+                "mode": "fixture",
+                "classification": "internal",
+                "projects": ["STUDY-01"],
+            }
+            for name, kind in (("labdb", "database"), ("lims", "lims"), ("eln", "eln"))
+        }
+        controls = ResearchControls(project)
+        controls.new_session("Source review")
+    elif os.environ.get("BQ_TEST_COMPARISONS"):
         from comparison_fixture import comparison_fixture
 
         controls, *_ = comparison_fixture(Path(directory), unit=None)

@@ -204,23 +204,33 @@ class ModelClient:
         on_delta: OnDelta | None = None,
     ) -> Completion:
         actor = _ACTOR.get(role, Actor.AGENT)
-        try:
-            self.router.resolve(role, classification)  # raises if nothing is allowed
-        except PolicyViolation as exc:
-            self.store.append(
-                ev.ErrorOccurred(
-                    where=f"models.route:{role}", error=str(exc), policy_violation=True
-                ),
-                session_id=session_id,
-                actor=Actor.SYSTEM,
-                causation_id=causation_id,
-            )
-            raise
 
+        def checked_level(declared: Classification) -> Classification:
+            current = self.store.effective_classification(declared, session_id)
+            try:
+                self.router.resolve(role, current)
+            except PolicyViolation as exc:
+                self.store.append(
+                    ev.ErrorOccurred(
+                        where=f"models.route:{role}", error=str(exc), policy_violation=True
+                    ),
+                    session_id=session_id,
+                    actor=Actor.SYSTEM,
+                    causation_id=causation_id,
+                )
+                raise
+            return current
+
+        classification = checked_level(classification)
         errors: list[str] = []
         previous_failure: tuple[str, str] | None = None
         for route in self.router.chain(role, classification):
+            # Preserve configured retries. A different process may have raised the project
+            # classification while the preceding provider was processing its request.
             if previous_failure:
+                classification = checked_level(classification)
+                if not self.router.allowed(route.spec, classification):
+                    continue
                 previous, failed_id = previous_failure
                 causation_id = self.store.append(
                     ev.ModelRouteFallback(role=role, previous=previous, next_model=str(route.spec)),

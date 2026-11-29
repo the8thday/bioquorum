@@ -1,0 +1,104 @@
+{
+  "source_mode": "offline synthetic fixtures",
+  "live_institutions_tested": 0,
+  "program_id": "01M8JJTSBE35SG03E81GMRK7NY",
+  "sample_map_pages": 2,
+  "shared_sample_name": "Tube A",
+  "samples": [
+    "S-001",
+    "S-002"
+  ],
+  "baseline": {
+    "session_id": "01M8JJTSDC6SYBRETFBXFM3PV6",
+    "run_id": "01M8JJTSJ4NFH6VKA1W96TGPNF",
+    "claim_id": "01M8JJTV0Z30ZJVY6B7NMABFA6",
+    "value": 8.0,
+    "unit": "ng/mL",
+    "isolation": "seatbelt",
+    "material_version": "01M8JJTSD0XSEH0Z1H0D6R3HER",
+    "input_sha256": "49fc56426f5490d062aa51336b58c4f84bab3387d9a29c114ef6d2c77edeadbb"
+  },
+  "control": {
+    "session_id": "01M8JJTV1377RK5W8D6VG0042A",
+    "run_id": "01M8JJTV3ZB510P3V6XYF3SEDW",
+    "claim_id": "01M8JJTWNZ863G1P4PX2PCB2JS",
+    "value": 5.0,
+    "unit": "ng/mL",
+    "isolation": "seatbelt",
+    "material_version": "01M8JJTSDBGX53WN7DD01AKDSF",
+    "input_sha256": "256e80d9a66211fd664b7df572129d7046b1886835b5def93abc884668b1036c"
+  },
+  "corrected": {
+    "session_id": "01M8JJTWQFT2VTJQ2P4T6DWSE7",
+    "run_id": "01M8JJTWT6SKMY74P7PFDH9KV1",
+    "claim_id": "01M8JJTXRRTGY42JXK9QHWESX1",
+    "value": 12.0,
+    "unit": "ng/mL",
+    "isolation": "seatbelt",
+    "material_version": "01M8JJTWPV9TNQFFZRH8T1GR9N",
+    "input_sha256": "e277eff4fae755f679ccf9c4f3acfa718daa82c5f4131893828e96021d90df35"
+  },
+  "decision_revision": "01M8JJTWP8ZDYNFKQJY08P090Z",
+  "pinned_claim_revision": "01M8JJTV12J3V25WTKQ0QAK6Z4",
+  "pending_after_correction": [
+    "01M8JJTV0Z30ZJVY6B7NMABFA6"
+  ],
+  "pending_after_withdrawal": [
+    "01M8JJTV0Z30ZJVY6B7NMABFA6",
+    "01M8JJTXRRTGY42JXK9QHWESX1"
+  ],
+  "material_versions": [
+    {
+      "source": "labdb/STUDY-01/MAP-001@r1",
+      "id": "01M8JJTSCFQXYMZAQT52QMASRT",
+      "status": "active",
+      "content_available": true
+    },
+    {
+      "source": "eln/STUDY-01/NOTE-001@r1",
+      "id": "01M8JJTSCNX40JZDDK6540MJC7",
+      "status": "active",
+      "content_available": false
+    },
+    {
+      "source": "lims/STUDY-01/M-001@r1",
+      "id": "01M8JJTSD0XSEH0Z1H0D6R3HER",
+      "status": "superseded",
+      "content_available": true
+    },
+    {
+      "source": "lims/STUDY-01/M-001@r2",
+      "id": "01M8JJTWPV9TNQFFZRH8T1GR9N",
+      "status": "withdrawn",
+      "content_available": true
+    },
+    {
+      "source": "lims/STUDY-01/M-001@r3",
+      "id": "01M8JJTXS5WRFMSTXDW3X5XVQN",
+      "status": "withdrawn",
+      "content_available": false
+    },
+    {
+      "source": "lims/STUDY-01/M-002@r1",
+      "id": "01M8JJTSDBGX53WN7DD01AKDSF",
+      "status": "active",
+      "content_available": true
+    }
+  ],
+  "rebuilt_events": 145,
+  "nested_sessions": 3,
+  "verified_snapshot_objects": 4,
+  "bundle_sha256": "178869d0509dec127a2e2ddc351272d1ef90a2ec749f02c8a5602b305e11892f",
+  "bundle_path": ".bioquorum/exports/01M8JJTY13JXB6MYA45G34RSEV.zip",
+  "checks": [
+    "complete empty search",
+    "idempotent historical import",
+    "pinned decision preserved",
+    "unrelated claim current",
+    "revoked connector denied",
+    "public search blocked before HTTP",
+    "public-only model route denied",
+    "projection rebuild identical",
+    "restricted text absent from project and recursively inspected bundles"
+  ]
+}

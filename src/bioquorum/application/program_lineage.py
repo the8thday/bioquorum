@@ -63,10 +63,16 @@ def _graph(
             known[p.bundle_id] = members
     paths = []
     for version in versions:
-        _, upload = materials.find_upload(
-            controls.store.db, controls.ws.project_id, version["file_id"]
-        )
-        paths.append({**version, "upload_path": upload.path})
+        if version["content_available"]:
+            paths.append(
+                {
+                    **version,
+                    "upload_path": materials.input_path(
+                        controls.store.db, controls.ws.project_id, version
+                    ),
+                }
+            )
+
     return trace(events, paths, known), versions, unavailable
 
 
@@ -111,6 +117,7 @@ def review_state(
     changes = controls.store.read(
         None,
         types=(
+            "institutional_revision_imported",
             "material_superseded",
             "material_withdrawn",
             "claim_review_flagged",
@@ -124,7 +131,10 @@ def review_state(
         p = event.payload
         if p.get("project_id") != controls.ws.project_id or p.get("program_id") != pid:
             continue
-        if event.type == "material_superseded":
+        if event.type == "institutional_revision_imported":
+            if p["prior_version_id"]:
+                invalid[p["prior_version_id"]] = event.id
+        elif event.type == "material_superseded":
             invalid[p["prior_version_id"]] = event.id
         elif event.type == "material_withdrawn":
             invalid[p["version_id"]] = event.id

@@ -309,3 +309,110 @@ async def test_failure_cannot_fall_back_across_project_classification(store):
         "ollama"
     ]
     assert not store.read("S", types=["model_route_fallback"])
+
+
+async def test_old_client_rechecks_session_owner_classification_before_remote_request(tmp_path):
+    from bioquorum.core import events as ev
+    from bioquorum.core.enums import Actor
+    from bioquorum.storage.db import Database
+    from bioquorum.storage.events import EventStore
+
+    older = EventStore(Database.at(tmp_path / "shared.db"))
+    other = EventStore(Database.at(tmp_path / "shared.db"))
+    older.append(
+        ev.ProjectCreated(
+            project_id="P", name="P", root_dir=".", classification=Classification.PUBLIC
+        ),
+        session_id=None,
+        actor=Actor.USER,
+    )
+    older.append(
+        ev.SessionCreated(project_id="P", title="Public when opened"),
+        session_id="S",
+        actor=Actor.USER,
+    )
+    cfg = ModelsConfig.from_dict(
+        {
+            "providers": {"openai": {"allowed_classifications": ["public"]}},
+            "roles": {"worker": "openai:m"},
+        }
+    )
+    sent = []
+
+    def make(route):
+        sent.append(route)
+        return answer("model was contacted")
+
+    client = ModelClient(Router(cfg), older, factory=make)
+    other.append(
+        ev.ProjectSettingsChanged(
+            project_id="P", prior_revision=None, patch={"project": {"classification": "internal"}}
+        ),
+        session_id=None,
+        actor=Actor.USER,
+    )
+    other.authorize_institutional_read("P", Classification.INTERNAL, Classification.INTERNAL)
+    with pytest.raises(PolicyViolation):
+        await client.complete(
+            ModelRole.WORKER,
+            [Message.user("Sensitive sample")],
+            session_id="S",
+            classification=Classification.PUBLIC,
+        )
+    assert not sent and not older.read("S", types=["model_call_started"])
+
+
+@pytest.mark.parametrize("raises_clearance", [False, True])
+async def test_repeated_route_preserves_its_retry_and_rechecks_clearance(store, raises_clearance):
+    from bioquorum.core import events as ev
+    from bioquorum.core.enums import Actor
+
+    store.append(
+        ev.ProjectCreated(
+            project_id="P", name="Study", root_dir=".", classification=Classification.PUBLIC
+        ),
+        session_id=None,
+        actor=Actor.USER,
+    )
+    store.append(ev.SessionCreated(project_id="P", title="Study"), session_id="S", actor=Actor.USER)
+    cfg = ModelsConfig.from_dict(
+        {
+            "providers": {"openai": {"allowed_classifications": ["public"]}},
+            "roles": {"worker": ["openai:m", "openai:m"]},
+        }
+    )
+    calls = []
+
+    def make(route):
+        calls.append(str(route.spec))
+        if len(calls) == 1:
+            if raises_clearance:
+                store.append(
+                    ev.ProjectSettingsChanged(
+                        project_id="P",
+                        prior_revision=None,
+                        patch={"project": {"classification": "internal"}},
+                    ),
+                    session_id=None,
+                    actor=Actor.USER,
+                )
+            return failing("Retry")
+        return answer("Retried")
+
+    client = ModelClient(Router(cfg), store, factory=make)
+
+    async def complete():
+        return await client.complete(
+            ModelRole.WORKER,
+            [Message.user("Query")],
+            session_id="S",
+            classification=Classification.PUBLIC,
+        )
+
+    if raises_clearance:
+        with pytest.raises(PolicyViolation):
+            await complete()
+        assert len(calls) == 1
+    else:
+        assert (await complete()).message.text() == "Retried"
+        assert len(calls) == 2

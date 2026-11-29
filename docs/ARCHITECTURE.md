@@ -179,6 +179,7 @@ Event(
 | 更正与复核 | `claim_review_flagged`, `claim_review_cleared`, `recompute_started`, `recompute_finished` |
 | 研究决定与导出 | `decision_recorded`, `decision_revised`, `program_bundle_exported` |
 | 研究线 | `program_created`, `program_updated`, `session_attached` |
+| 机构材料修订 | `institutional_revision_imported` |
 | 材料版本 | `material_registered`, `material_superseded`, `material_withdrawn` |
 | 项目笔记 | `project_note_saved`, `project_note_drafted` |
 | 会话 | `session_created`, `session_forked`, `session_title_set`, `session_archived`, `session_unarchived` |
@@ -191,6 +192,7 @@ Event(
 | 产物 | `file_registered`, `artifact_version_created`, `artifact_status_changed` |
 | 结论 | `claim_extracted`, `claim_status_changed` |
 | 审查 | `review_started`, `review_finding`, `review_finished`, `finding_resolved` |
+| 机构读取许可 | `institutional_read_authorized` |
 | 方法比较 | `comparison_planned`, `comparison_arm_started`, `comparison_arm_finished` |
 | 复现 | `rerun_started`, `rerun_finished`, `replication_started`, `replication_finished`, `bundle_exported` |
 | 研究交互 | `turn_requested`, `turn_started`, `turn_resumed`, `turn_finished` |
@@ -596,3 +598,4 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 | 055 | [环境清单、认证与敏感运行记录](adr/055-environment-and-sensitive-records.md) |
 | 056 | [1.0 后的交付顺序与评测方法](adr/056-post-v1-priorities.md) |
 | 057 | [固定方法比较与运行证据](adr/057-method-comparisons.md) |
+| 058 | [机构来源的只读许可与材料修订](adr/058-institutional-sources.md) |

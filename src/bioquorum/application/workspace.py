@@ -163,6 +163,7 @@ class Workspace:
     data_dirs: list[Path] = field(default_factory=list)
     config: dict[str, Any] = field(default_factory=dict)
     base_config: dict[str, Any] | None = None
+    user_config_path: Path | None = None
 
     def public_sources_enabled(self, *, standard_registry: bool = True) -> bool:
         # Injected registries pin the tool set for offline examples and controlled runs.
@@ -547,6 +548,7 @@ def load(start: Path, *, global_config: Path | None = None) -> Workspace:
         data_dirs=data_dirs,
         config=config,
         base_config=base_config,
+        user_config_path=global_config.absolute(),
     )
 
 

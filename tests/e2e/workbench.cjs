@@ -302,6 +302,12 @@ async function verifyConversation(page) {
       console.log("R evidence, project package inventory and mixed notebook download passed");
       return;
     }
+    if (process.env.BQ_TEST_INSTITUTIONAL) {
+      try { await require("./institutional.cjs")(page); }
+      catch (error) { console.error(await page.locator("body").innerText()); throw error; }
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.env.BQ_TEST_COMPARISONS) {
       await require("./comparisons.cjs")(page);
       assert.deepEqual(errors, []);

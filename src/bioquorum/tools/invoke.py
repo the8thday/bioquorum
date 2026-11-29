@@ -72,21 +72,31 @@ async def invoke(
     call_id = call_id or new_id()
     store, sid = ctx.store, ctx.session_id
 
-    # 1. classification
-    try:
-        classification.check(ctx.classification, spec.classification_floor, what=spec.name)
-    except classification.PolicyViolation as exc:
-        err = store.append(
-            ev.ErrorOccurred(
-                where=f"tools.invoke:{spec.name}", error=str(exc), policy_violation=True
-            ),
-            session_id=sid,
-            actor=Actor.SYSTEM,
-            causation_id=causation_id,
-        )
-        return _refuse(
-            ctx, call_id, spec.name, f"Refused by data classification policy: {exc}", err.id
-        )
+    # 1. Resolve durable classification before accepting parameters for an outbound call.
+    def check_destination() -> ToolResultPart | None:
+        nonlocal ctx
+        if spec.classification_floor is None:
+            return None
+        current = store.effective_classification(ctx.classification, sid, ctx.project_id)
+        try:
+            classification.check(current, spec.classification_floor, what=spec.name)
+        except classification.PolicyViolation as exc:
+            err = store.append(
+                ev.ErrorOccurred(
+                    where=f"tools.invoke:{spec.name}", error=str(exc), policy_violation=True
+                ),
+                session_id=sid,
+                actor=Actor.SYSTEM,
+                causation_id=causation_id,
+            )
+            return _refuse(
+                ctx, call_id, spec.name, f"Refused by data classification policy: {exc}", err.id
+            )
+        ctx = dataclasses.replace(ctx, classification=current)
+        return None
+
+    if refusal := check_destination():
+        return refusal
 
     # 2. arguments
     try:
@@ -157,6 +167,8 @@ async def invoke(
             actor=Actor.USER if decision.asked else Actor.SYSTEM,
             causation_id=asked.id,
         )
+        if decision.granted and (refusal := check_destination()):
+            return refusal
     if not decision.granted:
         return _refuse(
             ctx,

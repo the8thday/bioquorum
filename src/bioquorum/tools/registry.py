@@ -3,18 +3,19 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
-from typing import Any
+from typing import Any, Generic
 
+from bioquorum.tools.context import SessionId
 from bioquorum.tools.spec import ToolSpec
 
 
-class ToolRegistry:
-    def __init__(self, specs: Iterable[ToolSpec] = ()) -> None:
-        self._specs: dict[str, ToolSpec] = {}
+class ToolRegistry(Generic[SessionId]):  # noqa: UP046 - defaults target Python 3.12
+    def __init__(self, specs: Iterable[ToolSpec[SessionId]] = ()) -> None:
+        self._specs: dict[str, ToolSpec[SessionId]] = {}
         for spec in specs:
             self.register(spec)
 
-    def register(self, spec: ToolSpec) -> ToolSpec:
+    def register(self, spec: ToolSpec[SessionId]) -> ToolSpec[SessionId]:
         if spec.name in self._specs:
             raise ValueError(f"tool '{spec.name}' registered twice")
         self._specs[spec.name] = spec
@@ -24,7 +25,7 @@ class ToolRegistry:
         """Withdraw a tool whose runtime is no longer available."""
         self._specs.pop(name, None)
 
-    def get(self, name: str) -> ToolSpec:
+    def get(self, name: str) -> ToolSpec[SessionId]:
         try:
             return self._specs[name]
         except KeyError:
@@ -33,7 +34,7 @@ class ToolRegistry:
     def __contains__(self, name: object) -> bool:
         return name in self._specs
 
-    def __iter__(self) -> Iterator[ToolSpec]:
+    def __iter__(self) -> Iterator[ToolSpec[SessionId]]:
         return iter(sorted(self._specs.values(), key=lambda s: s.name))
 
     def __len__(self) -> int:

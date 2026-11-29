@@ -117,3 +117,62 @@ async def test_unknown_tool_refused(ctx, store):
     part = await invoke_by_name(ToolRegistry(), "nope", {}, ctx, call_id="C9")
     assert part.is_error and types(store) == ["tool_call_failed"]
     assert store.read("S")[0].payload["call_id"] == "C9"
+
+
+@pytest.mark.parametrize("during_approval", [False, True])
+async def test_other_window_reclassification_blocks_an_older_public_context(
+    tmp_path, ctx, during_approval
+):
+    from dataclasses import replace
+
+    from bioquorum.core import events as ev
+    from bioquorum.core.enums import Actor
+    from bioquorum.storage.db import Database
+    from bioquorum.storage.events import EventStore
+
+    older = EventStore(Database.at(tmp_path / "shared.db"))
+    other = EventStore(Database.at(tmp_path / "shared.db"))
+    older.append(
+        ev.ProjectCreated(
+            project_id="P", name="P", root_dir=".", classification=Classification.PUBLIC
+        ),
+        session_id=None,
+        actor=Actor.USER,
+    )
+    older.append(
+        ev.SessionCreated(project_id="P", title="Public when opened"),
+        session_id="S",
+        actor=Actor.USER,
+    )
+
+    def import_private():
+        other.append(
+            ev.ProjectSettingsChanged(
+                project_id="P",
+                prior_revision=None,
+                patch={"project": {"classification": "internal"}},
+            ),
+            session_id=None,
+            actor=Actor.USER,
+        )
+        other.authorize_institutional_read("P", Classification.INTERNAL, Classification.INTERNAL)
+
+    async def approve(req):
+        if during_approval:
+            import_private()
+        return Decision(granted=True, scope=PermissionScope.ONCE)
+
+    stale = replace(
+        ctx,
+        store=older,
+        classification=Classification.PUBLIC,
+        permissions=PermissionPolicy(approve),
+    )
+    if not during_approval:
+        import_private()
+    sent = len(calls)
+    result = await invoke(
+        spec(classification_floor=Classification.PUBLIC), {"q": "Sensitive sample"}, stale
+    )
+    assert result.is_error and len(calls) == sent
+    assert not older.read("S", types=["tool_call_requested"])

@@ -13,6 +13,7 @@ def validate_change(
     p: ev.RecomputeStarted
     | ev.RecomputeFinished
     | ev.MaterialSuperseded
+    | ev.InstitutionalRevisionImported
     | ev.MaterialWithdrawn
     | ev.ProgramUpdated,
     sid: str | None,
@@ -83,6 +84,10 @@ def validate_change(
         if active:
             raise ValueError("The research line is recalculating a material")
     else:
-        version = p.prior_version_id if isinstance(p, ev.MaterialSuperseded) else p.version_id
+        version = (
+            p.prior_version_id
+            if isinstance(p, ev.MaterialSuperseded | ev.InstitutionalRevisionImported)
+            else p.version_id
+        )
         if any(op["replacement_version_id"] == version for op in active):
             raise ValueError("The selected replacement is currently being recalculated")

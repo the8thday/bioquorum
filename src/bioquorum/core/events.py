@@ -31,6 +31,7 @@ from bioquorum.core.enums import (
     Severity,
 )
 from bioquorum.core.ids import id_time, new_id, utc_now
+from bioquorum.core.institution import SourceMetadata
 from bioquorum.core.messages import Message, OpaqueBytes, ToolResultPart
 from bioquorum.core.refs import ClaimRef, DataRef, NamedValue
 from bioquorum.core.selections import ArtifactSelection
@@ -220,6 +221,17 @@ class ConnectorChecked(EventPayload):
     server: str
     status: str
     tools: int | None
+
+
+@register
+class InstitutionalReadAuthorized(EventPayload):
+    """Clearance checked before storing any source project or sample identifiers."""
+
+    event_type: ClassVar[str] = "institutional_read_authorized"
+    project_id: str
+    classification: Classification
+    project_classification: Classification
+    clearance: Classification
 
 
 @register
@@ -690,6 +702,30 @@ MaterialKind = Literal["experimental_data", "vendor_delivery", "literature", "ot
 class MaterialChange(EventPayload):
     project_id: str
     program_id: str
+
+
+@register
+class InstitutionalRevisionImported(MaterialChange):
+    event_type: ClassVar[str] = "institutional_revision_imported"
+    classification: Classification
+    metadata: SourceMetadata
+    prior_version_id: str | None
+    ref: DataRef | None = None
+    input_path: str | None = Field(
+        default=None, pattern=r"^institution-[A-Za-z0-9_-]+(?:\.[a-z0-9]{1,12})?$"
+    )
+
+    @model_validator(mode="after")
+    def coherent_source(self) -> Self:
+        available = self.metadata.retention == "snapshot"
+        if (
+            (self.ref is not None) != available
+            or (self.input_path is not None) != available
+            or self.classification != self.metadata.classification
+            or (available and not self.metadata.filename)
+        ):
+            raise ValueError("The institutional snapshot does not match its retention or clearance")
+        return self
 
 
 @register

@@ -48,4 +48,4 @@ def test_upgrade_preserves_events_and_rebuilds_projection(tmp_path, prior_versio
 
 def test_new_db_has_current_revision(db):
     with db.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0003"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0004"

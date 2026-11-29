@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { apiPath, errorMessage, request, sessionPath } from "./api";
 import { uploadFile, type Product } from "./Artifacts";
 import { Dialog } from "./Dialog";
+import { InstitutionalSourceDialog, SourceDetails, type SourceRecord } from "./InstitutionalSources";
 import { ImpactDialog } from "./MaterialImpact";
 import { ProgramOverview } from "./ProgramOverview";
 import { useProjectRead as useRead } from "./useProjectRead";
@@ -15,16 +16,17 @@ const kinds = {
 };
 type Program = {id: string; name: string; status: string};
 export type MaterialVersion = {
-  id: string; material_id: string; version: number; name: string; hash: string; kind: keyof typeof kinds;
+  id: string; material_id: string; version: number; name: string; hash: string | null; kind: keyof typeof kinds;
+  institution?: SourceRecord | null; content_available?:boolean; input_path?: string | null;
   source: string; status: "active" | "superseded" | "withdrawn"; reason: string | null;
-  withdrawal_reason: string | null; registered_at: string; registered_by: string; file_id: string;
+  withdrawal_reason: string | null; registered_at: string; registered_by: string; file_id: string | null;
 };
 type Edit = {action:"replace" | "withdraw"; row:MaterialVersion} | {action:"register"};
 type Props = {project: Project; currentSession: string; newSession: () => void};
 type OpenSession = (sid:string, draft?:string)=>void;
 
-export function MaterialHistory({versions, base, editable, onEdit, inspect}: {
-  versions: MaterialVersion[]; base: string; editable: boolean; onEdit: (edit: Edit) => void; inspect?:(row:MaterialVersion)=>void;
+export function MaterialHistory({versions, base, editable, onEdit, inspect, reviewSource}: {
+  versions: MaterialVersion[]; base: string; editable: boolean; onEdit: (edit: Edit) => void; inspect?:(row:MaterialVersion)=>void; reviewSource?:(source:SourceRecord)=>void;
 }) {
   const groups = new Map<string, MaterialVersion[]>();
   for (const row of versions) {
@@ -47,10 +49,15 @@ export function MaterialHistory({versions, base, editable, onEdit, inspect}: {
           {row.reason && <><dt>Replacement reason</dt><dd>{row.reason}</dd></>}
           {row.withdrawal_reason && <><dt>Withdrawal reason</dt><dd>{row.withdrawal_reason}</dd></>}
         </dl>
-        <details><summary>File hash</summary><code>{row.hash}</code></details>
-        <div className="material-actions"><a href={base+"/"+encodeURIComponent(row.id)+"/file"} download>Download file</a>
+        {row.institution && <SourceDetails record={row.institution}/>}
+        {row.content_available !== false && row.hash && <details><summary>File hash</summary><code>{row.hash}</code></details>}
+        {row.input_path && <p>Workspace input · <code>{row.input_path}</code></p>}
+        <div className="material-actions">{row.content_available !== false && (!row.institution || row.institution.export_allowed) &&
+          <a href={base+"/"+encodeURIComponent(row.id)+"/file"} download>Download file</a>}
+          {editable && row.institution && row.id === group[0].id && reviewSource &&
+            <button className="quiet" onClick={() => reviewSource(row.institution!)}>Review source revisions</button>}
           {inspect && <button className="quiet" onClick={()=>inspect(row)}>{row.status === "active" ? "View usage":"View impact"}</button>}
-          {editable && row.status === "active" && <>
+          {editable && !row.institution && row.status === "active" && <>
             <button className="quiet" onClick={() => onEdit({action:"replace",row})}>Replace version</button>
             <button className="quiet" onClick={() => onEdit({action:"withdraw",row})}>Withdraw version</button>
           </>}
@@ -170,6 +177,7 @@ function MaterialEditor({edit,base,project,currentSession,close,saved}: Props & 
 function LineMaterials({program,openSession,...props}: Props & {program:Program;openSession:OpenSession}) {
   const [revision,setRevision] = useState(0);
   const [edit,setEdit] = useState<Edit | null>(null);
+  const [sourceDialog, setSourceDialog] = useState<{initial?: SourceRecord} | null>(null);
   const [inspected,setInspected] = useState<MaterialVersion>();
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
@@ -194,12 +202,15 @@ function LineMaterials({program,openSession,...props}: Props & {program:Program;
       editable && props.currentSession && <button className="quiet" disabled={busy} onClick={attach}>Add current session</button>}
     {failure && <p role="alert" className="error">{failure} <button className="quiet" onClick={() => {setError("");setRevision(v=>v+1);}}>Refresh</button></p>}
     <div className="material-heading"><h2>Registered materials</h2>
+      {editable && <button className="quiet" onClick={()=>setSourceDialog({})}>Browse institutional sources</button>}
       {editable && (props.project.sessions.length ?
         <button className="primary" onClick={()=>setEdit({action:"register"})}>Register material</button> :
         <button className="quiet" onClick={props.newSession}>Create a session for uploads</button>)}
     </div>
     {history.value ? <MaterialHistory versions={history.value.versions} base={path}
-      editable={!!editable} onEdit={setEdit} inspect={setInspected}/> : !failure && <p role="status">Loading materials…</p>}
+      editable={!!editable} onEdit={setEdit} inspect={setInspected} reviewSource={initial=>setSourceDialog({initial})}/> : !failure && <p role="status">Loading materials…</p>}
+    {sourceDialog && <InstitutionalSourceDialog name={program.name} programBase={base} initial={sourceDialog.initial}
+      close={()=>setSourceDialog(null)} saved={()=>{setSourceDialog(null);setRevision(v=>v+1);}}/>}
     {inspected && <ImpactDialog row={inspected} versions={history.value?.versions ?? []} base={path} editable={!!editable} close={()=>setInspected(undefined)} repair={openSession}/>}
     {edit && <MaterialEditor {...props} base={path} edit={edit} close={()=>setEdit(null)} saved={()=>{setEdit(null);setRevision(v=>v+1);}}/>}
   </>;

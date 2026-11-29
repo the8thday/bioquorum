@@ -1,0 +1,25 @@
+[kernel]
+macos_sandbox = true
+network = false
+pixi = false
+
+[connectors]
+public_sources = false
+
+[institutional_sources.labdb]
+kind = "database"
+mode = "fixture"
+classification = "internal"
+projects = ["STUDY-01"]
+
+[institutional_sources.lims]
+kind = "lims"
+mode = "fixture"
+classification = "internal"
+projects = ["STUDY-01"]
+
+[institutional_sources.eln]
+kind = "eln"
+mode = "fixture"
+classification = "internal"
+projects = ["STUDY-01"]

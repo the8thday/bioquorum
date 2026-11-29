@@ -20,6 +20,8 @@ def _version(controls: ResearchControls, program_id: str, version_id: str) -> di
 
 def download(controls: ResearchControls, program_id: str, version_id: str) -> tuple[Path, str]:
     row = _version(controls, program_id, version_id)
+    if not row["content_available"]:
+        raise ValueError("Only onsite source verification is available for this material")
     if not allows(Classification(row["classification"]), controls.ws.classification):
         raise ValueError("The material exceeds the project clearance")
     return controls.ws.cas().verified_path(row["hash"]), Path(row["name"]).name

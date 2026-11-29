@@ -23,6 +23,7 @@ reviewer = "openai:gpt-6.2-sol"
 | 配置段 | 用途与可接受值 |
 |---|---|
 | project | data_dirs 是可读数据目录列表，相对路径以项目根为基准，在隔离内核中只读。 |
+| institutional_sources.NAME | 项目声明离线样例或选择已授权的网关别名。HTTPS 目的地及凭据引用由项目目录外的用户配置指定。[机构来源契约](research/v1.2-institutional-gateway.md) |
 | providers.NAME | kind、base_url、api、family、api_key 和 allowed_classifications 字符串列表；密钥使用 env:NAME。连接本机兼容服务见部署说明。 |
 | roles | worker、reviewer、planner、summarizer 使用 provider:model 字符串或有序回退列表。reviewer 也可用 auto。回退仍受分级约束。 |
 | models."provider:model" | vision 为布尔值（默认 false），context_window 为正整数，review_score 为数值；另可声明模型价格，详见模型解析器。缺失费用在记录中保留未知。 |

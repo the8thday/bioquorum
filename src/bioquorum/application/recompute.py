@@ -58,14 +58,14 @@ def _operation_rows(controls: ResearchControls, pid: str, vid: str, impact: dict
                 replacement = stored.version(
                     controls.store.db, controls.ws.project_id, pid, row["replacement_version_id"]
                 )
-                uploaded = stored.find_upload(
-                    controls.store.db, controls.ws.project_id, replacement["file_id"]
-                )[1]
+                uploaded_path = stored.input_path(
+                    controls.store.db, controls.ws.project_id, replacement
+                )
                 row["repair_prompt"] = (
                     "Inspect the failed recalculation and its recorded kernel error. "
                     "Propose the smallest code or input change and explain the scientific consequence before applying it. "
                     f"Original material version {vid}, replacement {row['replacement_version_id']}. "
-                    f"Use the replacement upload {uploaded.path} (SHA-256 {replacement['hash']}) for the corrected calculation. "
+                    f"Use the replacement upload {uploaded_path} (SHA-256 {replacement['hash']}) for the corrected calculation. "
                     f"Recorded failure: {p.reason}"
                 )
             else:
@@ -158,6 +158,8 @@ def preview(controls: ResearchControls, pid: str, vid: str) -> dict:
     reason = ""
     if not active:
         reason = "A later active version of this material is required."
+    elif not active["content_available"]:
+        reason = "The replacement can only be verified onsite at the source."
     elif impact.get("ambiguous_inputs"):
         reason = "One or more input snapshots match multiple material versions without a recorded origin."
     elif not impact["runs"]:
@@ -410,9 +412,7 @@ async def _execute(
             if v["hash"] == old["hash"] and v["id"] != vid
         ]
         required_path = (
-            stored.find_upload(controls.store.db, ws.project_id, old["file_id"])[1].path
-            if same_digest
-            else None
+            stored.input_path(controls.store.db, ws.project_id, old) if same_digest else None
         )
         spec = corrected_replay(
             _chains(controls, pid, impact),

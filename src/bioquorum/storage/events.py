@@ -8,7 +8,7 @@ from sqlalchemy import func, literal_column, select
 from sqlalchemy.engine import Connection, Row
 
 from bioquorum.core import events as ev
-from bioquorum.core.enums import Actor
+from bioquorum.core.enums import CLASSIFICATION_ORDER, Actor, Classification
 from bioquorum.core.events import Event, EventPayload
 from bioquorum.storage import db as schema
 from bioquorum.storage.comparisons import validate_comparison
@@ -17,9 +17,51 @@ from bioquorum.storage.projections import apply_all
 from bioquorum.storage.recompute import validate_change
 
 
+class InstitutionalClearanceError(ValueError):
+    """The durable source floor or destination clearance would be violated."""
+
+
 class EventStore:
     def __init__(self, database: Database) -> None:
         self.db = database
+
+    def effective_classification(
+        self, declared: Classification, session_id: str | None, project_id: str | None = None
+    ) -> Classification:
+        """Classify outbound data using both its caller and its current durable owner."""
+        projects, sessions = schema.projects, schema.sessions
+        owner = select(sessions.c.project_id).where(sessions.c.id == session_id)
+        scope = projects.c.id.in_(owner)
+        if project_id is not None:
+            scope = scope | (projects.c.id == project_id)
+        with self.db.connect() as conn:
+            levels = conn.scalars(select(projects.c.classification).where(scope))
+            return max(
+                [declared, *(Classification(v) for v in levels)],
+                key=CLASSIFICATION_ORDER.__getitem__,
+            )
+
+    def authorize_institutional_read(
+        self, project_id: str, classification: Classification, clearance: Classification
+    ) -> Classification:
+        """Stamp the current clearance before the read tool records a source identifier."""
+        with self.db.connect() as conn:
+            current = conn.scalar(
+                select(schema.projects.c.classification).where(schema.projects.c.id == project_id)
+            )
+        if current is None:
+            raise LookupError("Research project not found")
+        self.append(
+            ev.InstitutionalReadAuthorized(
+                project_id=project_id,
+                classification=classification,
+                project_classification=Classification(current),
+                clearance=clearance,
+            ),
+            actor=Actor.USER,
+            session_id=None,
+        )
+        return Classification(current)
 
     # ------------------------------------------------------------- write
 
@@ -67,6 +109,49 @@ class EventStore:
                     positions[session_id] = self._next_seq(conn, session_id)
                 seq = positions[session_id]
                 positions[session_id] += 1
+                if isinstance(payload, ev.InstitutionalReadAuthorized):
+                    current = conn.scalar(
+                        select(schema.projects.c.classification).where(
+                            schema.projects.c.id == payload.project_id
+                        )
+                    )
+                    if (
+                        session_id is not None
+                        or actor is not Actor.USER
+                        or current != payload.project_classification
+                        or not CLASSIFICATION_ORDER[payload.classification]
+                        <= CLASSIFICATION_ORDER[payload.project_classification]
+                        <= CLASSIFICATION_ORDER[payload.clearance]
+                    ):
+                        raise InstitutionalClearanceError(
+                            "Source or destination classification does not permit this institutional read"
+                        )
+                if isinstance(payload, ev.ProjectSettingsChanged):
+                    requested = payload.patch.get("project", {}).get("classification")
+                    if requested is not None:
+                        levels = conn.scalars(
+                            select(schema.events.c.payload["classification"].as_string())
+                            .distinct()
+                            .where(
+                                schema.events.c.session_id.is_(None),
+                                schema.events.c.type.in_(
+                                    (
+                                        ev.InstitutionalReadAuthorized.event_type,
+                                        ev.InstitutionalRevisionImported.event_type,
+                                    )
+                                ),
+                                schema.events.c.payload["project_id"].as_string()
+                                == payload.project_id,
+                            )
+                        )
+                        if any(
+                            CLASSIFICATION_ORDER[Classification(level)]
+                            > CLASSIFICATION_ORDER[Classification(requested)]
+                            for level in levels
+                        ):
+                            raise InstitutionalClearanceError(
+                                "The requested classification is below the recorded institutional source data level"
+                            )
                 if isinstance(payload, (ev.ProjectNoteSaved, ev.ProjectSettingsChanged)):
                     current = self._revision(conn, payload.project_id, payload.event_type)
                     subject = (
@@ -81,6 +166,7 @@ class EventStore:
                     ev.RecomputeStarted
                     | ev.RecomputeFinished
                     | ev.MaterialSuperseded
+                    | ev.InstitutionalRevisionImported
                     | ev.MaterialWithdrawn
                     | ev.ProgramUpdated,
                 ):
