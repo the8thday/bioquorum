@@ -159,3 +159,31 @@ def test_resolve_secret(monkeypatch):
     assert "BQ_TEST_KEY" in str(info.value)
     with pytest.raises(SecretError):
         resolve_secret("sk-literal")
+
+
+def test_recordable_evidence_preserves_public_anchors_and_rejects_sensitive_urls(tmp_path):
+    from bioquorum.policy.secrets import (
+        SensitiveRecordError,
+        check_recordable_file,
+        require_recordable,
+    )
+
+    require_recordable("see https://example.org/paper?lang=en#results")
+    for url in (
+        "https://example.org/paper#access_token=sample",
+        "https://reader:sample@example.org/",
+    ):
+        with pytest.raises(SensitiveRecordError):
+            require_recordable(url)
+    stdout = tmp_path / "stdout.txt"
+    stdout.write_bytes(b"count\x00\napi_key=sample")
+    with pytest.raises(SensitiveRecordError):
+        check_recordable_file(stdout, known_text=True)
+
+
+def test_credential_assignments_preserve_package_pins_and_comparisons():
+    assert redact("tiktoken==1.2.3\nsecret==1.0\nif token == candidate:") == (
+        "tiktoken==1.2.3\nsecret==1.0\nif token == candidate:"
+    )
+    assert "sample-example" not in redact("OPENAI_API_KEY=sample-example")
+    assert "sample-example" not in redact("my_api_token: sample-example")

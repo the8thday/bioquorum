@@ -80,3 +80,16 @@ def test_schema_upgrade_path():
     # cleanup so other tests see the documented set only
     ev._REGISTRY.pop("test_widget")
     ev._UPGRADERS.pop(("test_widget", 1))
+
+
+def test_legacy_run_keeps_an_untyped_lock_and_new_runs_identify_their_schema():
+    common = dict(run_id="r", kernel_id="k", code="pass", code_hash="h", env_lock_hash="digest")
+    old = Event.build(
+        payload_class("run_started", 1)(**common), session_id="s", seq=0, actor=Actor.TOOL
+    )
+    assert "env_lock_kind" not in old.payload
+    parsed = old.parsed()
+    assert isinstance(parsed, ev.RunStarted) and parsed.env_lock_kind is None
+    typed = ev.RunStarted.model_validate({**common, "env_lock_kind": "uv"})
+    event = Event.build(typed, session_id="s", seq=1, actor=Actor.TOOL)
+    assert event.schema_version == 2 and event.parsed() == typed

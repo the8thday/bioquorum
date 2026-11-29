@@ -16,12 +16,14 @@ from rich.table import Table
 from bioquorum.agent import Hooks
 from bioquorum.application import research
 from bioquorum.application import workspace as wsp
+from bioquorum.application.controls import ConflictError, ResearchControls
 from bioquorum.core import events as ev
 from bioquorum.core.enums import Actor, PermissionClass, PermissionScope
 from bioquorum.core.messages import ToolCallPart, ToolResultPart
 from bioquorum.core.refs import QuoteRef, ValueRef
 from bioquorum.core.status import VerificationStatus
 from bioquorum.policy.permissions import Decision, PermissionPolicy, PermissionRequest
+from bioquorum.policy.secrets import recorded_args, recorded_message
 from bioquorum.review import ReviewResult
 from bioquorum.review.binding import ground_claim, render
 from bioquorum.review.evidence import Evidence
@@ -59,13 +61,12 @@ def terminal_asker(console: Console):
 
 
 def permissions(ws: wsp.Workspace, *, yes: bool, console: Console, servers) -> PermissionPolicy:
-    base = wsp.default_permissions(ws, allow=list(PermissionClass) if yes else [], servers=servers)
-    policy = PermissionPolicy(ask=None if yes else terminal_asker(console))
-    for g in base.grants():
-        policy.grant(
-            g.permission, g.target, g.scope, session_id=g.session_id, project_id=g.project_id
-        )
-    return policy
+    return wsp.default_permissions(
+        ws,
+        allow=list(PermissionClass) if yes else [],
+        servers=servers,
+        ask=None if yes else terminal_asker(console),
+    )
 
 
 def _short(args: dict) -> str:
@@ -78,15 +79,16 @@ class Printer:
     console: Console
 
     def tool_call(self, call: ToolCallPart) -> None:
+        args = recorded_args(call.name, call.args)
         if call.name in ("python_execute", "r_execute"):
-            code = str(call.args.get("code", "")).strip()
+            code = str(args.get("code", "")).strip()
             first = code.splitlines()[0] if code else ""
             more = f"  (+{len(code.splitlines()) - 1} lines)" if "\n" in code else ""
             self.console.print(
                 f"[cyan]> {call.name.removesuffix('_execute')}[/] {first[:110]}{more}"
             )
         else:
-            self.console.print(f"[cyan]> {call.name}[/] {_short(call.args)}")
+            self.console.print(f"[cyan]> {call.name}[/] {_short(args)}")
 
     def tool_result(self, call: ToolCallPart, result: ToolResultPart) -> None:
         text = (
@@ -207,6 +209,13 @@ def print_review(console: Console, result: ReviewResult) -> None:
         console.print(f"[yellow]check not run: {e}[/]")
 
 
+def _require_active_session(ws: wsp.Workspace, store: EventStore, sid: str) -> list[ev.Event]:
+    try:
+        return ResearchControls(ws, store=store).require_active_session(sid)
+    except (LookupError, ConflictError) as exc:
+        raise wsp.WorkspaceError(str(exc)) from None
+
+
 async def run_question(
     ws: wsp.Workspace,
     question: str,
@@ -226,8 +235,8 @@ async def run_question(
         raise wsp.WorkspaceError(str(exc)) from None
     store = EventStore(ws.database())
     options = ws.agent_options()
-    sid = session_id or wsp.start_session(ws, store, question[:80])
-    start_seq = max((e.seq for e in store.read(sid)), default=-1)
+    sid = wsp.start_session(ws, store, question[:80]) if session_id is None else session_id
+    start_seq = _require_active_session(ws, store, sid)[-1].seq
     client = model_client(ws, store)
     printer = Printer(console)
     streaming = options.stream if stream is None else stream
@@ -304,11 +313,12 @@ async def review_session(
     from bioquorum.core.messages import Message
 
     store = EventStore(ws.database())
+    _require_active_session(ws, store, session_id)
     target = None
     if answer_file is not None:  # e.g. an answer Claude Code wrote using `bq mcp serve`
         text = answer_file.read_text(encoding="utf-8")
         target = store.append(
-            ev.AssistantMessage(message=Message.assistant(text)),
+            ev.AssistantMessage(message=recorded_message(Message.assistant(text))),
             session_id=session_id,
             actor=Actor.AGENT,
         ).id

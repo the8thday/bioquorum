@@ -341,7 +341,7 @@ class ProbeArgs(BaseModel):
 
 
 async def reconnect(controls: ResearchControls, sid: str, name: str) -> dict:
-    controls.require_session(sid)
+    controls.require_active_session(sid)
     controls.ensure_idle()
     ws = controls.ws
     server = next((s for s in ws.mcp_servers() if s.name == name), None)

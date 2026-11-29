@@ -18,17 +18,23 @@ import os
 import shutil
 import sys
 import tomllib
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
 from bioquorum.agent.budget import Budget
-from bioquorum.application.environment import project_environment
+from bioquorum.application.environment import (
+    IncompleteEnvironmentError,
+    project_environment,
+    selected_lock_kind,
+    uses_pixi,
+)
 from bioquorum.core import events as ev
 from bioquorum.core.enums import Actor, Classification, PermissionClass, PermissionScope
 from bioquorum.core.ids import new_id
+from bioquorum.core.verification import EnvironmentLockKind
 from bioquorum.mcp.client import McpConnection, ServerConfig, StdioLaunch
 from bioquorum.models.config import ModelsConfig
 from bioquorum.policy.egress import loopback_proxy_url
@@ -47,6 +53,7 @@ from bioquorum.runtime.sandbox import (
 )
 from bioquorum.storage.db import Database
 from bioquorum.storage.events import EventStore
+from bioquorum.tools.builtin.packages import environment_lock
 from bioquorum.tools.context import ToolContext
 
 STATE_DIR = ".bioquorum"
@@ -572,7 +579,7 @@ def default_permissions(
     for d in ws.readable_roots():
         policy.grant(PermissionClass.READ_FS, str(d), scope, project_id=pid)
     policy.grant(PermissionClass.EXECUTE, "python", scope, project_id=pid)
-    if ws.config.get("kernel", {}).get("pixi"):
+    if uses_pixi(ws.root, configured=bool(ws.config.get("kernel", {}).get("pixi"))):
         policy.grant(PermissionClass.EXECUTE, "r", scope, project_id=pid)
     for s in servers:
         policy.grant(PermissionClass.EXTERNAL_MCP, f"mcp:{s.name}", scope, project_id=pid)
@@ -591,26 +598,42 @@ def tool_context(
     *,
     kernel_factory: KernelFactory | None = None,
     env_lock_hash: str | None = None,
+    env_lock_kind: EnvironmentLockKind | None = None,
 ) -> ToolContext:
     """``env_lock_hash`` describes a caller-supplied ``kernel_factory``; without one, the
     project's own environment and lock are used."""
     lock_hash = env_lock_hash
     custom_factory = kernel_factory is not None
-    if kernel_factory is None:
-        python_executable, lock_hash = project_environment(
-            ws.root, use_pixi=bool(ws.config.get("kernel", {}).get("pixi", False))
-        )
-        # A read-only mount needs an existing file; without one, kernel code could create
-        # the config itself and plant an MCP server command for the next start.
-        (ws.root / CONFIG_FILE).touch(exist_ok=True)
+
+    def environment_factory() -> tuple[KernelFactory, str | None, EnvironmentLockKind | None]:
+        try:
+            python, lock = project_environment(
+                ws.root, use_pixi=bool(ws.config.get("kernel", {}).get("pixi", False))
+            )
+        except IncompleteEnvironmentError as exc:
+            message = str(exc)
+
+            async def unavailable(_language: str):
+                raise IncompleteEnvironmentError(message)
+
+            return unavailable, None, None
         spec = ws.kernel_sandbox()
-        kernel_factory = jupyter_factory(
-            ws.root,
-            sandbox=spec,
-            require_isolation=ws.requires_sandbox(spec),
-            python_executable=python_executable,
-            observe_lineage=bool(ws.config.get("kernel", {}).get("lineage", False)),
+        return (
+            jupyter_factory(
+                ws.root,
+                sandbox=spec,
+                require_isolation=ws.requires_sandbox(spec),
+                python_executable=python,
+                observe_lineage=bool(ws.config.get("kernel", {}).get("lineage", False)),
+            ),
+            lock,
+            selected_lock_kind(ws.root, python, lock),
         )
+
+    if kernel_factory is None:
+        # Protect the configuration even when the project did not supply one.
+        (ws.root / CONFIG_FILE).touch(exist_ok=True)
+        kernel_factory, lock_hash, env_lock_kind = environment_factory()
     manager = KernelManager(kernel_factory)
     ctx = ToolContext(
         store=store,
@@ -622,26 +645,31 @@ def tool_context(
         kernels=manager,
         workdir=ws.root,
         env_lock_hash=lock_hash,
+        env_lock_kind=env_lock_kind,
         outbound_proxy=ws.outbound_proxy(),
     )
 
     if not custom_factory:
 
         async def _refresh_environment() -> None:
-            new_py, new_lock = project_environment(
-                ws.root, use_pixi=bool(ws.config.get("kernel", {}).get("pixi", False))
-            )
-            ctx.env_lock_hash = new_lock
-            new_spec = ws.kernel_sandbox()
-            new_factory = jupyter_factory(
-                ws.root,
-                sandbox=new_spec,
-                require_isolation=ws.requires_sandbox(new_spec),
-                python_executable=new_py,
-                observe_lineage=bool(ws.config.get("kernel", {}).get("lineage", False)),
-            )
+            new_factory, ctx.env_lock_hash, ctx.env_lock_kind = environment_factory()
             await ctx.require_kernels().replace_factory(new_factory)
 
+        @asynccontextmanager
+        async def kernel_environment():
+            async with environment_lock(ws.root).read_lock():
+                python, lock = project_environment(
+                    ws.root, use_pixi=bool(ws.config.get("kernel", {}).get("pixi"))
+                )
+                kind = selected_lock_kind(ws.root, python, lock)
+                if (lock, kind) != (
+                    ctx.env_lock_hash,
+                    ctx.env_lock_kind,
+                ) and ctx.on_environment_changed is not None:
+                    await ctx.on_environment_changed()
+                yield ctx.env_lock_hash, ctx.env_lock_kind
+
+        ctx.kernel_environment = kernel_environment
         ctx.on_environment_changed = _refresh_environment
 
     return ctx

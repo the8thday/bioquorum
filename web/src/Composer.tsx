@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { DraftReference, PermissionMode, Project, ReasoningEffort, Snapshot } from "./types";
+import type { DraftReference, PermissionMode, Project, ReasoningEffort, Snapshot, Turn } from "./types";
 
 import { Icon } from "./Icon";
 import type { Product } from "./Artifacts";
@@ -23,6 +23,16 @@ const modeDescriptions: Record<PermissionMode, string> = {
   auto: "Auto-approve safe public database and network lookups; ask on plan deviations",
   full: "Auto-approve all permitted tools (classification, sandbox, and revocations still apply)",
 };
+
+export function planInputs(turn:Turn, products:Product[]) {
+  const attachments = (turn.attachments ?? []).map(id => {
+    const file = products.find(p=>p.id===id);
+    if (!file) throw new Error("A plan attachment is unavailable. Reload the session before revising.");
+    return file;
+  });
+  const refs = (turn.references ?? []).map(item=>({item,label:item.excerpt || item.name || item.id}));
+  return {attachments, refs};
+}
 
 export function Composer({
   draftPlan,
@@ -274,7 +284,10 @@ export function Composer({
                   disabled={busy}
                   onClick={() =>
                     act(async () => {
+                      const inputs = planInputs(proposal, record.products ?? []);
                       await mutate(planPath, { approve: false, reason: "Researcher requested a revision" });
+                      setAttachments(inputs.attachments);
+                      setRefs(inputs.refs);
                       setQuestion(proposal.question);
                       setSteps(proposal.plan!.steps.join("\n"));
                       setPlan(true);

@@ -6,9 +6,19 @@ import re
 from importlib import metadata
 from pathlib import Path
 
-from bioquorum.core.hashing import env_lock_hash
+from bioquorum.core.hashing import env_lock_hash, sha256_file
+from bioquorum.core.verification import EnvironmentLockKind
 from bioquorum.runtime.r_environment import r_spec_path
-from bioquorum.tools.builtin.packages import PROJECT_ENV_DIR, project_env_lock, project_env_python
+from bioquorum.tools.builtin.packages import (
+    PROJECT_ENV_DIR,
+    incomplete_install,
+    project_env_lock,
+    project_env_python,
+)
+
+
+class IncompleteEnvironmentError(ValueError):
+    """The project must repair a previously interrupted installation."""
 
 
 def _pixi_env(root: Path) -> tuple[Path | None, str | None]:
@@ -20,8 +30,21 @@ def _pixi_env(root: Path) -> tuple[Path | None, str | None]:
     return None, None
 
 
+def uses_pixi(root: Path, *, configured: bool) -> bool:
+    """Select explicit pixi or a provisioned project manifest, skipping interrupted updates."""
+    if configured:
+        return True
+    if incomplete_install(root, "pixi").exists():
+        return False
+    return (root / "pixi.toml").is_file() and _pixi_env(root)[0] is not None
+
+
 def project_environment(root: Path, *, use_pixi: bool) -> tuple[Path | None, str | None]:
-    if use_pixi:
+    if uses_pixi(root, configured=use_pixi):
+        if incomplete_install(root, "pixi").exists():
+            raise IncompleteEnvironmentError(
+                "The pixi update is incomplete. Retry install_packages to repair it."
+            )
         python, lock = _pixi_env(root)
         if python is None or lock is None:
             raise ValueError(
@@ -30,21 +53,41 @@ def project_environment(root: Path, *, use_pixi: bool) -> tuple[Path | None, str
         return python, lock
     # Auto-detect project-isolated Python environment provisioned via install_packages (ADR-054).
     env_py = project_env_python(root)
-    if env_py is not None:
-        return env_py, project_env_lock(root)
+    if env_py is not None and not incomplete_install(root, "uv").exists():
+        lock = project_env_lock(root)
+        if lock:
+            return env_py, lock
     return None, None
+
+
+def selected_lock_kind(
+    root: Path, python: Path | None, digest: str | None
+) -> EnvironmentLockKind | None:
+    """Identify the selected interpreter's lock by path and content, before resolving symlinks."""
+    if digest is None:
+        return None
+    if python and python.is_file():
+        prefix = root / ".pixi/envs/default"
+        if python in (prefix / "bin/python", prefix / "python.exe"):
+            lock = root / "pixi.lock"
+            if lock.is_file() and sha256_file(lock) == digest:
+                return "pixi"
+        if python == project_env_python(root) and project_env_lock(root) == digest:
+            return "uv"
+    return "unknown"
 
 
 def package_inventory(root: Path, *, use_pixi: bool) -> dict:
     """Read package metadata without executing code from the project environment."""
     prefix = root / ".pixi/envs/default"
+    use_pixi = uses_pixi(root, configured=use_pixi)
     lock = None
     python_available = True
     try:
         _, lock = project_environment(root, use_pixi=use_pixi)
     except ValueError:
         python_available = False
-    using_bq_env = not use_pixi and project_env_python(root) is not None
+    using_bq_env = not use_pixi and bool(lock)
     packages = []
     if python_available:
         if use_pixi:

@@ -242,3 +242,32 @@ def test_scoped_records_still_bind_the_correct_article():
     ]
     ev_ = Evidence(sources=[Source("s1", "C1", "article_search", json.dumps(records))])
     assert find_bindings('[@PMID:23456789 "Second trial"]', ev_)[0].ok
+
+
+def test_bracketed_intervals_and_mixed_citations_leave_measurements_unbound():
+    statement = "Estimate {{n_de}}, range [2, 8]."
+    result = ground_claim(statement, evidence())
+    assert result.state == "none"
+    assert result.unbound == ["2", "8"]
+    mixed = ground_claim("{{n_de}} genes [PMID:31234567; 42 cells].", evidence())
+    assert mixed.unbound == ["[PMID:31234567]", "42"]
+
+
+def test_fingerprinted_trial_page_scopes_quotes_to_the_registered_study():
+    records = [
+        {"identificationModule": {"nctId": "NCT00000001", "briefTitle": "Diet trial in adults"}},
+        {
+            "identificationModule": {
+                "nctId": "NCT00000002",
+                "briefTitle": "Exercise trial in children",
+            },
+            "description": "Extension of NCT00000001.",
+        },
+    ]
+    payload = json.dumps(records, separators=(",", ":"))
+    page = "Source URL: https://example.org/studies\nResponse SHA-256: " + "0" * 64 + "\n" + payload
+    study = Evidence(sources=[Source("s1", "call", "clinical_trials", page)])
+    assert not find_bindings('[@NCT00000001 "Exercise trial in children"]', study)[0].ok
+    assert not find_bindings('[@NCT0000000 "Exercise trial in children"]', study)[0].ok
+    assert find_bindings('[@NCT00000002 "Exercise trial in children"]', study)[0].ok
+    assert find_bindings('[@NCT00000001 “"briefTitle":"Diet trial in adults"”]', study)[0].ok

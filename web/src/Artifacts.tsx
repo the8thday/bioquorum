@@ -6,7 +6,33 @@ import { Icon } from "./Icon";
 
 export interface Product {id: string; name: string; kind: string; version: number; status: string; hash?: string; source?: string; turn?: string | null; turn_number?: number | null; path?: string; run?:string; seq:number; preview:"table"|"figure"|"report"|"html"|"sequence"|"structure"|"genome"|"molecule"|null}
 
-export function Artifacts({base, rows, attach, open}: {base: string; rows: Product[]|undefined; attach:(a:Product)=>void;open:(a:Product)=>void}) {
+// Resolve paths only against the immutable products available when the answer was recorded.
+export function answerArtifact(products:Product[], answerSeq:number, href:string):Product | undefined {
+  let path: string;
+  try {
+    path = decodeURIComponent(href.replace(/^(?:sandbox:|file:\/\/)/i, "").split(/[?#]/)[0]);
+  } catch { return; }
+  const relative = path.replace(/^\/+/, "");
+  const files = new Map<string,Product>();
+  for (const p of products) {
+    if (p.seq >= answerSeq) continue;
+    const name = (p.path || p.name).replace(/^\/+/, "");
+    const previous = files.get(name);
+    if (!previous || previous.seq < p.seq) files.set(name,p);
+  }
+  if (files.has(relative)) return files.get(relative);
+  const suffixMatches = [...files].filter(([name]) => relative.endsWith("/"+name));
+  if (suffixMatches.length) {
+    // An absolute workdir prefix can precede the recorded project-relative path.
+    suffixMatches.sort(([a],[b]) => b.length-a.length);
+    return suffixMatches[0][1];
+  }
+  const basename = relative.split("/").pop();
+  const matches = [...files.values()].filter(p => p.name.split("/").pop() === basename);
+  if (matches.length === 1) return matches[0];
+}
+
+export function Artifacts({base, rows, attach, open}: {base: string; rows: Product[]|undefined; attach?: (a:Product)=>void;open:(a:Product)=>void}) {
   return <aside className="ledger" aria-label="Session artifacts"><h2>Artifacts</h2>
     <a href={base+"/notebook"} download>Download kernel notebook</a>
     {!rows && <p role="status">Loading artifacts…</p>}
@@ -16,7 +42,7 @@ export function Artifacts({base, rows, attach, open}: {base: string; rows: Produ
       <a href={base+"/artifacts/"+row.id+"/file"} download>Download</a>{" "}
       {row.preview && <button className="quiet" onClick={()=>open(row)}>
         {row.preview==="table"?"Preview table":row.preview==="figure"?"Enlarge figure":row.preview==="report"?"Read report":"View "+row.preview}</button>}
-      {row.source === "user_upload" && <button className="quiet" onClick={() => attach(row)}>Attach to question</button>}
+      {row.source === "user_upload" && attach && <button className="quiet" onClick={() => attach(row)}>Attach to question</button>}
     </article>)}</aside>;
 }
 

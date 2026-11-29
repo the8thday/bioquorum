@@ -8,7 +8,7 @@ from zipfile import ZIP_STORED, ZipFile
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from bioquorum.application import materials, programs, verify
-from bioquorum.application.controls import ConflictError, ResearchControls
+from bioquorum.application.controls import ConflictError, ResearchControls, is_archived
 from bioquorum.application.program_lineage import review_state
 from bioquorum.application.project_tools import invoke_project
 from bioquorum.core import events as ev
@@ -17,6 +17,7 @@ from bioquorum.core.enums import Actor, PermissionClass
 from bioquorum.core.hashing import canonical_json, sha256_bytes, sha256_file, sha256_stream
 from bioquorum.core.ids import new_id
 from bioquorum.policy.secrets import recorded_args, redact
+from bioquorum.provenance.bundle_credentials import check_bundle_credentials
 from bioquorum.storage import programs as projected
 from bioquorum.tools import ToolContext, ToolResult, ToolSpec
 
@@ -313,16 +314,23 @@ async def export(controls: ResearchControls, pid: str) -> Path:
         dest = controls.ws.state_dir / "exports"
         dest.mkdir(exist_ok=True)
         members = frozenset(session["id"] for session in summary["sessions"])
-        session_exports = []
-        for session in summary["sessions"]:
-            sid = session["id"]
-            child = await verify.export_bundle(
-                controls, sid, program_members=members, through_seq=through[sid]
-            )
-            session_exports.append(
-                (sid, child["id"], verify.bundle_file(controls, sid, child["id"]))
-            )
         with TemporaryDirectory(dir=dest) as tmp:
+            session_exports = []
+            recorded_ids = []
+            for session in summary["sessions"]:
+                sid = session["id"]
+                if is_archived(controls.require_session(sid)):
+                    # The outer program command owns this copy. Keep the member stream read-only.
+                    bundle = verify.prepare_bundle(controls, sid, members, through[sid])
+                    member = bundle.write(ctx, Path(tmp))
+                    path = Path(tmp) / member.path
+                else:
+                    child = await verify.export_bundle(
+                        controls, sid, program_members=members, through_seq=through[sid]
+                    )
+                    recorded_ids.append(child["id"])
+                    path = verify.bundle_file(controls, sid, child["id"])
+                session_exports.append((sid, path))
             zipped = Path(tmp) / "record.zip"
             digests = {}
             with ZipFile(zipped, "w", compression=ZIP_STORED) as archive:
@@ -344,7 +352,7 @@ async def export(controls: ResearchControls, pid: str) -> Path:
                     if name not in digests:
                         archive.write(path, name)
                         digests[name] = material["hash"]
-                for sid, _, path in session_exports:
+                for sid, path in session_exports:
                     name = "sessions/" + sid + ".zip"
                     digests[name] = sha256_file(path)
                     archive.write(path, name)
@@ -357,6 +365,7 @@ async def export(controls: ResearchControls, pid: str) -> Path:
                     with archive.open(name) as stream:
                         if sha256_stream(stream) != digest:
                             raise ValueError("An exported file changed during the snapshot")
+            check_bundle_credentials(zipped)
             target = dest / (bundle_id + ".zip")
             os.chmod(zipped, 0o600)
             zipped.replace(target)
@@ -367,7 +376,7 @@ async def export(controls: ResearchControls, pid: str) -> Path:
                         program_id=pid,
                         bundle_id=bundle_id,
                         material_version_ids=[m["id"] for m in summary["materials"]],
-                        session_bundle_ids=[item[1] for item in session_exports],
+                        session_bundle_ids=recorded_ids,
                         manifest_hash=sha256_bytes(manifest),
                     ),
                     actor=Actor.USER,

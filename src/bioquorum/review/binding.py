@@ -23,8 +23,8 @@ from bioquorum.core.refs import QuoteRef, ValueRef
 from bioquorum.review.evidence import (
     Evidence,
     Source,
+    citation_spans,
     citations_in_text,
-    cited_keys,
     normalise_key,
     source_documents,
 )
@@ -119,6 +119,22 @@ def _mentions(source: Source, key: str) -> bool:
             and sum(key.startswith("PMID:") for key in keys) <= 1
             and sum(key.startswith("DOI:") for key in keys) <= 1
         )
+    if k.startswith("nct"):
+        if not re.fullmatch(r"nct[0-9]{8}", k):
+            return False
+        try:
+            record = json.loads(source.text)
+        except ValueError:
+            record = None
+        if isinstance(record, dict):
+            protocol = record.get("protocolSection", record)
+            if isinstance(protocol, dict):
+                identity = protocol.get("identificationModule", protocol)
+                if isinstance(identity, dict):
+                    registered = identity.get("nctId") or identity.get("nct")
+                    if isinstance(registered, str):
+                        return registered.casefold() == k
+        return {n.casefold() for n in re.findall(r"\bNCT[0-9]{8}\b", source.text, re.I)} == {k}
     return key.lower() in source.text.lower()
 
 
@@ -288,9 +304,13 @@ def _identifier(text: str, n: Number) -> bool:
 def _bare(text: str) -> Iterator[str]:
     """Citations and numbers left once bindings, list markers, run ids and identifiers
     (ADR-014 design note) are removed."""
-    for key in cited_keys(text):
+    remaining = []
+    end = 0
+    for start, stop, key in citation_spans(text):
         yield f"[{key}]"
-    text = re.sub(r"\[[^\[\]]*\]", " ", text)  # citation groups were reported above
+        remaining.extend((text[end:start], " "))
+        end = stop
+    text = "".join([*remaining, text[end:]])
     text = _RUN_REF.sub(" ", _LIST_PREFIX.sub("", text))
     for n in numbers(text):
         if not _identifier(text, n):

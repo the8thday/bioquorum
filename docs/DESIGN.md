@@ -209,3 +209,5 @@ v0.8 的九项消融和六题确认支持保留证据绑定。其他机制的收
 单条会话不做物理删除，以维护事件日志、分叉历史、研究线引用与费用审计的完整性；侧栏每条会话直接提供归档操作，底部提供默认折叠的已归档列表，支持只读查看与经 `session_unarchived` 随时恢复。[ADR-053](adr/053-session-archive-and-restore.md)
 
 kernel 沙箱保持断网不放宽；Public 项目缺少 Python 或 R 科学包时，经 `tools.invoke()` 受控工具 `install_packages` 在项目专属隔离环境（`.bq-env/` 或 `.pixi/`）中按需安装、自动跳过已安装包、更新环境锁哈希并重启会话 kernel。项目环境随项目目录移入回收站或清理，全局下载缓存跨项目复用。[ADR-054](adr/054-isolated-package-install.md)
+
+复验时需要区分研究者能带走的 Python 包版本清单和足以授予“已复现”的锁定环境证据。环境管理、结果保存与研究包导出共用这条边界；一旦凭据保护和逐字保存冲突，优先保护凭据，并说明缺少了哪项可复验记录。[ADR-055](adr/055-environment-and-sensitive-records.md)

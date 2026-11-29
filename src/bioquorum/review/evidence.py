@@ -14,7 +14,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from bioquorum.core import events as ev
-from bioquorum.core.coverage import coverage_view
+from bioquorum.core.coverage import coverage_view, public_record_body
 from bioquorum.core.enums import Actor, ClaimKind, OutputStream
 from bioquorum.core.messages import TextPart
 from bioquorum.core.refs import NamedValue, QuoteRef
@@ -208,8 +208,9 @@ class EvidenceBuilder:
         self.sources: list[Source] = []
         self.citations: dict[str, CitationEvidence] = {}
         self.source_ids: set[str] = set()
-        self.plan: dict[str, list[str]] = {}
-        self.done: dict[str, set[int]] = {}
+        self.plan: ev.PlanProposed | None = None
+        self.plan_approved = False
+        self.done: set[int] = set()
         self.question = ""
         self.languages: dict[str, str] = {}
         self.name_languages: dict[str, set[str]] = {}
@@ -249,10 +250,26 @@ class EvidenceBuilder:
                     self.citations[citation.key] = _richer(
                         self.citations.get(citation.key), citation
                     )
+        elif isinstance(p, ev.TurnRequested | ev.SessionForked) or (
+            isinstance(p, ev.TurnFinished) and p.outcome != "interrupted"
+        ):
+            self.plan = None
+            self.plan_approved = False
+            self.done.clear()
         elif isinstance(p, ev.PlanProposed):
-            self.plan[p.plan_id] = list(p.steps)
-        elif isinstance(p, ev.PlanStepDone):
-            self.done.setdefault(p.plan_id, set()).add(p.step_index)
+            self.plan = p
+            self.plan_approved = False
+            self.done.clear()
+        elif (
+            isinstance(p, ev.PlanApproved | ev.PlanAbandoned | ev.PlanStepDone)
+            and self.plan
+            and self.plan.plan_id == p.plan_id
+        ):
+            if isinstance(p, ev.PlanStepDone):
+                if self.plan_approved:
+                    self.done.add(p.step_index)
+            else:
+                self.plan_approved = isinstance(p, ev.PlanApproved)
 
     def view(self, coverage: dict | None, *, answer: str = "") -> Evidence:
         return Evidence(
@@ -267,10 +284,11 @@ class EvidenceBuilder:
             sources=list(self.sources),
             values=dict(self.values),
             plan=[
-                PlanStep(text=text, done=(i in self.done.get(pid, set())) or None)
-                for pid, steps in self.plan.items()
-                for i, text in enumerate(steps)
-            ],
+                PlanStep(text=text, done=(i in self.done) or None)
+                for i, text in enumerate(self.plan.steps)
+            ]
+            if self.plan and self.plan_approved
+            else [],
         )
 
 
@@ -313,19 +331,22 @@ def normalise_key(key: str) -> str:
     return k.lower()
 
 
-def cited_keys(text: str) -> list[str]:
-    """Keys an answer cites: ``[c1]``, ``[c1, c2]``, ``[PMID:123]``, ``[DOI:10.x/y]``."""
-    keys: list[str] = []
-    for group in _KEY.findall(text):
-        for part in re.split(r"[;,]", group):
-            part = part.strip()
+def citation_spans(text: str) -> Iterator[tuple[int, int, str]]:
+    """The exact citation tokens within brackets, excluding surrounding quantitative text."""
+    for group in _KEY.finditer(text):
+        for token in re.finditer(r"[^;,]+", group[1]):
+            key = token[0].strip()
             if (
-                re.fullmatch(r"c\d+", part)
-                or _PMID.fullmatch(part)
-                or part.lower().startswith(("doi:", "pmid"))
+                re.fullmatch(r"c\d+", key)
+                or _PMID.fullmatch(key)
+                or key.lower().startswith(("doi:", "pmid"))
             ):
-                keys.append(part)
-    return keys
+                yield group.start(1) + token.start(), group.start(1) + token.end(), key
+
+
+def cited_keys(text: str) -> list[str]:
+    """Keys an answer cites: [c1], [c1, c2], [PMID:123], [DOI:10.x/y]."""
+    return [key for _, _, key in citation_spans(text)]
 
 
 _JSON_PMID = re.compile(r'"pmid"\s*:\s*"?(\d{5,9})"?', re.I)
@@ -351,8 +372,9 @@ def _richer(old: CitationEvidence | None, new: CitationEvidence) -> CitationEvid
 
 def source_documents(text: str) -> list[str]:
     """Recognize flat record lists and explicitly PMID-headed text records."""
+    body = public_record_body(text)
     try:
-        data = json.loads(text)
+        data = json.loads(body)
     except ValueError:
         blocks = re.split(r"\n\s*\n(?=PMID:\s*\d+\s*\n)", text, flags=re.I)
         if len(blocks) > 1 and re.match(r"^PMID:\s*\d+\s*\n", blocks[0], re.I):
@@ -364,7 +386,9 @@ def source_documents(text: str) -> list[str]:
                 data = data[key]
                 break
     if isinstance(data, list) and all(isinstance(item, dict) for item in data):
-        return [json.dumps(item, ensure_ascii=False) for item in data]
+        # Public adapters emit compact canonical JSON. Keep raw JSON field quotes bindable.
+        separators = (",", ":") if body != text else None
+        return [json.dumps(item, ensure_ascii=False, separators=separators) for item in data]
     return [text]
 
 

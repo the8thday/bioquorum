@@ -11,6 +11,11 @@ module.exports = async function scenarioD(page) {
   const evidence = page.getByRole("dialog",{name:"control_mean"});
   await evidence.getByRole("link",{name:"sample-labels.csv · v1"}).waitFor();
   await evidence.getByRole("button",{name:"Close evidence"}).click();
+  const originalTab = await page.context().newPage();
+  await originalTab.goto(page.url());
+  await originalTab.locator(".claim").getByRole("button",{name:"3",exact:true}).waitFor();
+  const reviewFlag = originalTab.locator(".claim").getByText("Needs review",{exact:true});
+  assert.equal(await reviewFlag.count(),0);
   await button("Research lines").click();
   await page.getByText(/Control mean was 3(?:\.0)? AU/).first().waitFor();
   await button("Record decision").click();
@@ -34,6 +39,8 @@ module.exports = async function scenarioD(page) {
   await page.getByLabel("Source description").fill("Corrected synthetic labels");
   await page.getByLabel("Replacement reason").fill("S1 and S2 group labels were swapped.");
   await button("Save replacement").click();
+  await reviewFlag.waitFor();
+  await originalTab.close();
   await button("Original control analysis").click();
   await page.locator(".claim").getByText("Needs review",{exact:true}).waitFor();
   await button("Inbox").click();

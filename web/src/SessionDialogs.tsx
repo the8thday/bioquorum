@@ -59,7 +59,7 @@ export function AuditDialog({initial, path, close}: Close & {initial: Audit; pat
 
 export interface Note {body: string; revision: string | null; drafts: {id: string; body: string}[]}
 
-export function NoteDialog({initial, path, close, saved}: Close & {initial: Note; path: string; saved: () => void}) {
+export function NoteDialog({initial, path, close, saved, readOnly}: Close & {readOnly?:boolean; initial: Note; path: string; saved: () => void}) {
   const [note, setNote] = useState(initial);
   const [body, setBody] = useState(initial.body);
   const [draft, setDraft] = useState("");
@@ -85,19 +85,19 @@ export function NoteDialog({initial, path, close, saved}: Close & {initial: Note
   return <Dialog id="note-dialog" title="Project note" close={close}>
     <form id="note-form" onSubmit={save}>
       <p className="muted">Saved notes are available to future sessions in this project.</p>
-      {!!note.drafts.length && <><label htmlFor="note-draft">Drafts from this session</label>
+      {!readOnly && !!note.drafts.length && <><label htmlFor="note-draft">Drafts from this session</label>
         <select id="note-draft" value={draft} onChange={e => {
           const id = e.target.value;
           setDraft(id); setBody(note.drafts.find(d => d.id === id)?.body ?? note.body);
         }}><option value="">Start with the saved note</option>
           {note.drafts.map((d,i) => <option key={d.id} value={d.id}>Draft {i+1} · {d.body.slice(0,44)}</option>)}
         </select></>}
-      <label htmlFor="note-body">Note</label><textarea id="note-body" rows={10} maxLength={6000}
+      <label htmlFor="note-body">Note</label><textarea id="note-body" readOnly={readOnly} rows={10} maxLength={6000}
         value={body} onChange={e => setBody(e.target.value)}/>
       <p role="status" className="muted">{error}</p><div className="actions">
         <button type="button" className="quiet" onClick={close}>Close</button>
         {error && <button type="button" className="quiet" disabled={busy} onClick={reload}>Reload saved note</button>}
-        <button type="submit" className="primary" disabled={busy}>Save project note</button></div>
+        <button type="submit" className="primary" disabled={busy || readOnly}>Save project note</button></div>
     </form></Dialog>;
 }
 

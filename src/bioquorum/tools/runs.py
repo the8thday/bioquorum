@@ -22,10 +22,16 @@ from bioquorum.core.ids import new_id
 from bioquorum.core.messages import ImageRefPart, ResultContent, TextPart
 from bioquorum.core.refs import DataRef, NamedValue
 from bioquorum.core.verification import input_path
+from bioquorum.policy.secrets import (
+    SensitiveRecordError,
+    check_recordable_file,
+    redact,
+    require_recordable,
+)
 from bioquorum.runtime import summarize
 from bioquorum.runtime.kernel import EndStatus, ExecutionEnd, KernelError, KernelOutput
 from bioquorum.runtime.lineage import LINEAGE_MIME
-from bioquorum.runtime.values import parse_value
+from bioquorum.runtime.values import VALUE_MIME, parse_value
 from bioquorum.tools.context import ToolContext
 
 EVENT_TEXT_LIMIT = 20_000  # per run_output event; the full stdout goes to the CAS
@@ -48,6 +54,29 @@ def strip_ansi(text: str) -> str:
     return _ANSI.sub("", text)
 
 
+def _check_outputs(outputs: list[KernelOutput]) -> None:
+    for stderr in (True, False):
+        text = "".join(
+            summarize.output_text(item) or ""
+            for item in outputs
+            if (item.stream is OutputStream.STDERR) == stderr
+        )
+        require_recordable(text)
+    for item in outputs:
+        for mime, content in item.data.items():
+            if mime not in _BINARY_IMAGES:
+                require_recordable(content)
+            if mime in (VALUE_MIME, LINEAGE_MIME):
+                try:
+                    fields = json.loads(content)
+                except ValueError:
+                    continue
+                if isinstance(fields, dict):
+                    for value in fields.values():
+                        if isinstance(value, str):
+                            require_recordable(value)
+
+
 async def execute_run(
     ctx: ToolContext,
     code: str,
@@ -58,6 +87,8 @@ async def execute_run(
     input_paths: Sequence[str] = (),
     output_paths: Sequence[str] = (),
 ) -> RunRecord:
+    for text in (code, *input_paths, *output_paths):
+        require_recordable(text)
     kernels, cas = ctx.require_kernels(), ctx.require_cas()
     store, sid = ctx.store, ctx.session_id
     run_id = new_id()
@@ -82,6 +113,7 @@ async def execute_run(
                 code=code,
                 code_hash=chash,
                 env_lock_hash=ctx.env_lock_hash,
+                env_lock_kind=(ctx.env_lock_kind or "unknown") if ctx.env_lock_hash else None,
                 inputs=list(inputs),
                 input_paths=list(input_paths),
                 environment=getattr(kernel, "environment", None),
@@ -109,8 +141,12 @@ async def execute_run(
                 if isinstance(item, ExecutionEnd):
                     end = item
                     break
-                idx = len(outputs)
                 outputs.append(item)
+
+            # Jupyter may split a single print across multiple messages. Check complete
+            # streams before recording any fragments or exposing their hashes as evidence.
+            _check_outputs(outputs)
+            for idx, item in enumerate(outputs):
                 if len(observed_io) < 100 and (trace := item.data.get(LINEAGE_MIME)):
                     try:
                         row = json.loads(trace)
@@ -166,9 +202,10 @@ async def execute_run(
                     causation_id=started.id,
                 )
         except Exception as exc:  # kernel died or protocol error: still end the Run
+            outputs.clear()
             end = ExecutionEnd(
                 status=EndStatus.ERROR,
-                error=KernelError(ename=type(exc).__name__, evalue=str(exc)),
+                error=KernelError(ename=type(exc).__name__, evalue=redact(str(exc))),
             )
         except (
             BaseException
@@ -192,6 +229,7 @@ async def execute_run(
                     after = path.stat()
                     if before == (after.st_ino, after.st_size, after.st_mtime_ns):
                         raise ValueError(f"Declared output was not updated: {clean}")
+                    check_recordable_file(path)
                     ref = cas.put_file(path)
                     store.append(
                         ev.LineageObserved(
@@ -241,6 +279,7 @@ async def execute_run(
                 digest = None
                 if resolved.is_file() and resolved.stat().st_size <= 64 * 2**20:
                     if direction == "output" and rel != "bioquorum.toml":
+                        check_recordable_file(resolved)
                         digest = cas.put_file(resolved).content_hash
                     else:
                         digest = sha256_file(resolved)
@@ -252,6 +291,11 @@ async def execute_run(
                     post_run_hash=digest,
                 )
                 store.append(event, session_id=sid, actor=Actor.TOOL, causation_id=started.id)
+            except SensitiveRecordError as exc:
+                end = ExecutionEnd(
+                    status=EndStatus.ERROR,
+                    error=KernelError(ename="OutputRecordingError", evalue=str(exc)),
+                )
             except (ValueError, OSError, RuntimeError):
                 continue
 
@@ -284,7 +328,7 @@ async def execute_run(
         if err is not None:
             tb = strip_ansi("\n".join(err.traceback[-3:]))
             detail = err.short() + (f"\n{tb}" if tb else "")
-        record.error = detail or "execution failed"
+        record.error = redact(detail) or "execution failed"
         end_payload = ev.RunFailed(run_id=run_id, error=record.error)
     store.append(end_payload, session_id=sid, actor=Actor.TOOL, causation_id=started.id)
 

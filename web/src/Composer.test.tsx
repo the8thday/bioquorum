@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Composer } from "./Composer";
+import { Composer, planInputs } from "./Composer";
 import type { Snapshot } from "./types";
 
 const baseRecord: Snapshot = {
@@ -123,4 +123,12 @@ describe("Composer controls (ADR-051 & ADR-052)", () => {
     expect(html).toContain("Allow once");
     expect(html).toContain("Deny");
   });
+});
+
+
+it("restores every attachment and structured reference when revising a persisted proposal", () => {
+  const file = {id:"f",name:"study.csv",kind:"table",version:1,status:"registered",seq:1,preview:"table" as const};
+  const ref = {kind:"value" as const,id:"r",name:"measured"};
+  const turn = {question:"Assess data",attachments:["f"],references:[ref]};
+  expect(planInputs(turn,[file])).toEqual({attachments:[file],refs:[{item:ref,label:"measured"}]});
 });

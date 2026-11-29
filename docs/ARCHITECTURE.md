@@ -228,7 +228,7 @@ Project(id, name, root_dir, data_dirs[], classification: public|internal|confide
 
 Session(id, project_id, title, parent_session_id?, forked_at_seq?, status)
 
-Run(id, session_id, kernel_id, language, code, code_hash, env_lock_hash,
+Run(id, session_id, kernel_id, language, code, code_hash, env_lock_kind, env_lock_hash,
     inputs: [DataRef], outputs: [DataRef], stdout_ref, run_key,
     status: running|succeeded|failed|cancelled|timed_out, started_at, ended_at)
 
@@ -263,7 +263,7 @@ AuditEntry(id, ts, actor, action, target, classification, detail)
 - **文件**：对字节流哈希。
 - **内存对象**：先序列化为规范形式再哈希。DataFrame 用 parquet（固定压缩参数、按列名排序），AnnData 用 h5ad，matplotlib 图用 PNG 加嵌入的源数据 hash；其他对象用 pickle 协议 5 并标记为"弱哈希"。
 - **代码**：去掉行尾空白、统一换行后哈希，得到 `code_hash`。
-- **环境**：`env_lock_hash = sha256(pixi.lock)`。
+- **环境**：每次运行保存所用 pixi 锁或 uv 版本清单的 SHA-256，并以 `env_lock_kind` 记录来源。uv 清单支持导出和本机核对。认证要求 pixi 锁、实际 kernel 环境指纹、隔离条件及结果均符合 ADR-022。旧事件的缺省类型按 ADR-055 处理。
 - **Run 身份**：`run_key = sha256(code_hash + env_lock_hash + sorted(input content_hash))`。R 的哈希材料加上 `r\n` 前缀（ADR-039）。两次执行 `run_key` 相同而输出 hash 不同，就是复现失败；数值型输出允许按容差比较，容差记录在比较结果里。
 - 内容寻址存储路径：`<store>/<hash[:2]>/<hash>`。
 
@@ -346,7 +346,7 @@ class Kernel(Protocol):
 ### 6.3 溯源层 `provenance/`
 
 - `cas.py`：按 §5.6 的规则存取；写入时校验 hash。
-- `env.py`：读取 pixi.lock，算 `env_lock_hash`；重跑时按锁文件重建环境。
+- 研究包为每次运行记录所选环境的类型、摘要及可用清单路径。接收者可用匹配的 pixi 环境或已准备好的 Python 解释器复跑。缺失或混用的环境清楚列入复跑限制（ADR-055）。
 - 【承重】**研究包 manifest 从 v0.1 起存在。** 最小字段：`spec_version`、`tool_version`、`created_at`、`project.classification`、`runs[]`（code、code_hash、env_lock_hash、inputs、outputs）、`artifacts[]`、`models_used[]`、`files{path: hash}`。字段只增不删，`bundle-spec/` 里的 JSON Schema 与代码同步。
 - 研究包目录：
 ```
@@ -590,3 +590,4 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 | 052 | [输入区权限模式分级（Ask / Auto / Full）与授权记录收拢](adr/052-permission-modes.md) |
 | 053 | [会话归档与恢复（不做单条会话物理删除）](adr/053-session-archive-and-restore.md) |
 | 054 | [受控的项目隔离环境装包（`install_packages`）](adr/054-isolated-package-install.md) |
+| 055 | [环境清单、认证与敏感运行记录](adr/055-environment-and-sensitive-records.md) |

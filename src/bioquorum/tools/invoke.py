@@ -183,7 +183,12 @@ async def invoke(
     # 5. execute
     started = time.monotonic()
     try:
-        result = await spec.handler(parsed, call_ctx)
+        if ctx.kernel_environment is not None and spec.name in ("python_execute", "r_execute"):
+            async with ctx.kernel_environment() as current_lock:
+                call_ctx.env_lock_hash, call_ctx.env_lock_kind = current_lock
+                result = await spec.handler(parsed, call_ctx)
+        else:
+            result = await spec.handler(parsed, call_ctx)
     except asyncio.CancelledError:
         _refuse(ctx, call_id, spec.name, "Research stopped", requested.id)
         raise

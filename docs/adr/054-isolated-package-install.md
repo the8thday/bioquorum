@@ -1,6 +1,6 @@
 # ADR-054 · 受控的项目隔离环境装包（`install_packages`）
 
-接受。
+接受。自动安装的二进制来源、版本核对和环境认证条件由 [ADR-055](055-environment-and-sensitive-records.md) 补充。
 
 ## 背景
 

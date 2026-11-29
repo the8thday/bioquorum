@@ -32,6 +32,7 @@ def snapshot(controls: ResearchControls, sid: str) -> dict:
 
 
 async def save(controls: ResearchControls, sid: str, edit: SaveNote) -> dict:
+    controls.require_active_session(sid)
     snapshot(controls, sid)
     policy = PermissionPolicy()
     policy.grant(PermissionClass.WRITE_FS, NOTE_TARGET, PermissionScope.SESSION, session_id=sid)

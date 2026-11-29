@@ -126,7 +126,6 @@ async def run_turn(
             session_id=sid,
             actor=Actor.USER,
         )
-    tools = registry.definitions()
     cause = prior[-1].id if prior else asked.id
     calls = 0
     specs: list[str] = []
@@ -195,7 +194,7 @@ async def run_turn(
         completion = await client.complete(
             ModelRole.WORKER,
             history,
-            tools,
+            registry.definitions(),
             session_id=sid,
             classification=ctx.classification,
             causation_id=cause,

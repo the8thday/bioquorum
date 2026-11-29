@@ -13,7 +13,7 @@ from bioquorum.application.controls import ResearchControls
 from bioquorum.core import events as ev
 from bioquorum.core.bundle_v1 import ManifestV1
 from bioquorum.core.enums import Actor, ClaimKind, Classification
-from bioquorum.core.hashing import code_hash
+from bioquorum.core.hashing import code_hash, env_lock_hash
 from bioquorum.core.messages import Message, TextPart, ThinkingPart, ToolResultPart
 from bioquorum.core.refs import NamedValue, ValueRef
 from bioquorum.core.status import StatusTrigger, VerificationStatus
@@ -116,12 +116,21 @@ def seed(tmp_path: Path, *, lock: str | None = None):
     return controls, sid, actual_kernel
 
 
+def pixi_fixture(root):
+    lock = b"version: 6\n"
+    (root / "pixi.lock").write_bytes(lock)
+    (root / "pixi.toml").write_text('[workspace]\nname = "fixture"\n')
+    python = root / ".pixi/envs/default/bin/python"
+    python.parent.mkdir(parents=True)
+    python.touch()
+    return env_lock_hash(lock)
+
+
 @pytest.mark.parametrize("locked", [True, False])
-async def test_replay_uses_cas_and_never_promotes_an_unlocked_match(tmp_path, monkeypatch, locked):
-    lock = "locked" if locked else None
+async def test_replay_uses_cas_and_never_promotes_an_unlocked_match(tmp_path, locked):
+    lock = pixi_fixture(tmp_path) if locked else None
     controls, sid, kernel = seed(tmp_path, lock=lock)
     (tmp_path / "input.txt").write_text("different host input\n")
-    monkeypatch.setattr(verify, "project_environment", lambda *args, **kw: (None, lock))
     result = await verify.rerun(controls, sid, "claim")
     assert result["outcome"] == "matched", result
     assert result["status_eligible"] is locked
@@ -200,13 +209,23 @@ async def test_bundle_can_preserve_literature_without_creating_a_computational_r
         assert "No computational runs" in archive.read("README.md").decode()
 
 
-async def test_replication_model_receives_only_the_blind_packet(tmp_path, monkeypatch):
+@pytest.mark.parametrize("manager", ["pixi", "uv"])
+async def test_replication_model_receives_only_the_blind_packet(tmp_path, monkeypatch, manager):
     from pydantic_ai import messages as pa
     from pydantic_ai.models.function import FunctionModel
 
     from bioquorum.models import ModelClient, ModelsConfig, Router
 
-    controls, sid, _ = seed(tmp_path)
+    if manager == "pixi":
+        digest = pixi_fixture(tmp_path)
+    else:
+        env = tmp_path / ".bq-env"
+        (env / "bin").mkdir(parents=True)
+        (env / "bin/python").touch()
+        snapshot = b"ipykernel==6.29.5\n"
+        (env / "requirements.lock").write_bytes(snapshot)
+        digest = env_lock_hash(snapshot)
+    controls, sid, _ = seed(tmp_path, lock=digest)
     store = controls.store
     store.append(
         ev.ClaimStatusChanged(
@@ -233,7 +252,6 @@ async def test_replication_model_receives_only_the_blind_packet(tmp_path, monkey
         return make
 
     monkeypatch.setattr(verify, "jupyter_factory", factory)
-    monkeypatch.setattr(verify, "project_environment", lambda root, use_pixi: (None, "f" * 64))
     cfg = ModelsConfig.from_dict(
         {"providers": {"deepseek": {}}, "roles": {"worker": "deepseek:test"}}
     )
@@ -282,7 +300,7 @@ async def test_replication_model_receives_only_the_blind_packet(tmp_path, monkey
         e.payload["blind_session_id"] for e in store.read(sid) if e.type == "replication_started"
     )
     starts = [e.payload for e in store.read(blind) if e.type == "run_started"]
-    assert starts and all(s["env_lock_hash"] == "f" * 64 for s in starts)
+    assert starts and all(s["env_lock_hash"] == digest for s in starts)
     for secret in (
         "Count recorded samples",
         "3 records",
@@ -290,7 +308,10 @@ async def test_replication_model_receives_only_the_blind_packet(tmp_path, monkey
         "Private provider reasoning",
     ):
         assert secret not in prompts[0]
-    assert verify._study(controls, sid, "claim").status is VerificationStatus.REPLICATED
+    expected = VerificationStatus.REPLICATED if manager == "pixi" else VerificationStatus.REPRODUCED
+    assert verify._study(controls, sid, "claim").status is expected
+    if manager == "uv":
+        assert "Local comparison" in result["note"]
 
 
 async def test_isolation_mismatch_never_executes_recorded_code(tmp_path, monkeypatch):
@@ -552,3 +573,78 @@ async def test_mixed_replay_recreates_handoff_before_r_reads_it(ctx, tamper):
         assert recorded_writes(ctx.store.read(ctx.session_id))[producer] == {
             "twice.csv": expected.content_hash
         }
+
+
+async def test_requirements_snapshot_exports_without_certifying_pixi(tmp_path):
+    from bioquorum.core.hashing import env_lock_hash
+
+    data = b"ipykernel==6.29.5\n"
+    digest = env_lock_hash(data)
+    controls, sid, _ = seed(tmp_path, lock=digest)
+    env = tmp_path / ".bq-env"
+    (env / "bin").mkdir(parents=True)
+    (env / "bin/python").touch()
+    (env / "requirements.lock").write_bytes(data)
+    comparison = await verify.rerun(controls, sid, "claim")
+    assert comparison["outcome"] == "matched"
+    assert not comparison["status_eligible"]
+    assert comparison["runs"][0]["environment"] == "uv-requirements-and-inventory"
+    result = await verify.export_bundle(controls, sid)
+    with ZipFile(verify.bundle_file(controls, sid, result["id"])) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        assert not manifest["pixi_lock_path"]
+        assert archive.read(manifest["requirements_lock_path"]) == data
+        assert b"requirements.lock" in archive.read("README.md")
+
+
+async def test_bundle_keeps_mixed_environment_records_without_selecting_one_for_all(tmp_path):
+    digest = pixi_fixture(tmp_path)
+    controls, sid, _ = seed(tmp_path, lock=digest)
+    for item in (
+        ev.RunStarted(
+            run_id="older",
+            kernel_id="old",
+            code="42",
+            code_hash=code_hash("42"),
+            env_lock_hash="f" * 64,
+        ),
+        ev.RunFinished(run_id="older", run_key="old"),
+    ):
+        controls.store.append(item, session_id=sid, actor=Actor.TOOL)
+    result = await verify.export_bundle(controls, sid)
+    with ZipFile(verify.bundle_file(controls, sid, result["id"])) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        assert {r["run_id"] for r in manifest["runs"]} == {"run", "older"}
+        records = {r["run_id"]: r for r in manifest["run_records"]}
+        assert records["run"]["lock_kind"] == "pixi"
+        assert records["run"]["lock_path"] in manifest["files"]
+        assert records["older"]["lock_path"] is None
+        assert any(
+            limitation.get("run_id") == "older"
+            for limitation in json.loads(archive.read("review/limitations.json"))
+        )
+        assert not manifest["pixi_lock_path"]
+
+
+async def test_legacy_digest_matching_both_environment_files_is_not_certified(tmp_path):
+    digest = pixi_fixture(tmp_path)
+    uv = tmp_path / ".bq-env"
+    uv.mkdir()
+    (uv / "requirements.lock").write_bytes((tmp_path / "pixi.lock").read_bytes())
+    controls, sid, _ = seed(tmp_path, lock=digest)
+    result = await verify.rerun(controls, sid, "claim")
+    assert result["outcome"] == "matched"
+    assert not result["status_eligible"]
+
+
+async def test_rerun_waits_for_environment_installation(tmp_path):
+    import asyncio
+
+    from bioquorum.tools.builtin.packages import environment_lock
+
+    controls, sid, kernel = seed(tmp_path)
+    async with environment_lock(tmp_path).write_lock():
+        task = asyncio.create_task(verify.rerun(controls, sid, "claim"))
+        done, _ = await asyncio.wait([task], timeout=0.1)
+        assert not done and not kernel.executed
+    assert (await task)["outcome"] == "matched"

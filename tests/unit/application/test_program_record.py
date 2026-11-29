@@ -300,3 +300,29 @@ async def test_snapshot_exports_only_captured_session_prefix(study, monkeypatch)
     ):
         assert marker.encode() not in archive.read("records.json")
         assert marker.encode() not in nested.read("conversation.jsonl")
+
+
+@pytest.mark.anyio
+async def test_archived_member_export_reads_fixed_session_without_appending(study):
+    controls, pid, sid, _, _ = study
+    controls.archive(sid)
+    before = controls.store.last_seq(sid)
+    package = await program_record.export(controls, pid)
+    with ZipFile(package) as archive:
+        assert f"sessions/{sid}.zip" in archive.namelist()
+    assert controls.store.last_seq(sid) == before
+
+
+@pytest.mark.anyio
+async def test_program_export_rechecks_textual_material_not_used_by_a_session(study):
+    from bioquorum.policy.secrets import register_secret
+
+    controls, pid, sid, _, _ = study
+    marker = "inert-credentials-in-historical-program-material"
+    fid = await upload(controls, sid, marker.encode())
+    await materials.register(controls, pid, fid, "experimental_data", "Historical upload")
+    register_secret(marker)
+    with pytest.raises(ValueError) as error:
+        await program_record.export(controls, pid)
+    assert marker not in str(error.value)
+    assert not any(e.type == "program_bundle_exported" for e in controls.store.read(None))

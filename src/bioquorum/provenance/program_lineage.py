@@ -109,10 +109,17 @@ def trace(
             and p.post_run_hash
         ):
             writes[p.run_id][p.path] = p.post_run_hash
-        elif isinstance(p, ev.RunFinished) and p.run_id in starts:
+        elif (
+            isinstance(p, ev.RunFinished | ev.RunFailed | ev.RunTimedOut | ev.RunCancelled)
+            and p.run_id in starts
+        ):
             start = starts[p.run_id]
             refs = graph.origins["runs"][p.run_id]
             state[(sid, start.kernel_id, start.verification_run)].update(refs)
+            # Even a cell that raises or is interrupted can leave loaded variables in the kernel.
+            # Only a successful cell may publish measured values, figures or declared files.
+            if not isinstance(p, ev.RunFinished):
+                continue
             for path, digest in writes[p.run_id].items():
                 scope = sid if start.verification_run or sid in overrides else None
                 produced[(scope, path)] = (digest, refs)

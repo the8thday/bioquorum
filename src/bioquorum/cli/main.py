@@ -446,7 +446,13 @@ def review_cmd(
                 online_citations=online_citations,
             )
         )
-    except (NothingToReviewError, ConfigError, PolicyViolation, ModelUnavailableError) as exc:
+    except (
+        NothingToReviewError,
+        wsp.WorkspaceError,
+        ConfigError,
+        PolicyViolation,
+        ModelUnavailableError,
+    ) as exc:
         err.print(f"[red]{exc}[/red]")
         raise typer.Exit(1) from exc
     console.print(f"[dim]session {sid}[/]")
@@ -454,9 +460,14 @@ def review_cmd(
 
 
 def _latest_session(ws: wsp.Workspace) -> str | None:
-    from bioquorum.storage.rebuild import snapshot
-
-    rows = sorted(snapshot(ws.database())["sessions"], key=lambda r: r["id"])
+    rows = sorted(
+        (
+            r
+            for r in EventStore(ws.database()).list_sessions(ws.project_id)
+            if r["status"] != "archived"
+        ),
+        key=lambda r: r["id"],
+    )
     return rows[-1]["id"] if rows else None
 
 
@@ -520,12 +531,14 @@ async def _serve(ws: wsp.Workspace, allow: list[PermissionClass], external: bool
     session_id = wsp.start_session(ws, store, "mcp serve")
     servers = ws.mcp_servers() if external else []
     from bioquorum.application.environment import package_inventory
+    from bioquorum.application.research import refresh_kernel_tools
 
     inventory = package_inventory(ws.root, use_pixi=bool(ws.config.get("kernel", {}).get("pixi")))
     registry = default_registry(r_available=inventory["r_available"])
-    ctx = wsp.tool_context(
-        ws, store, session_id, wsp.default_permissions(ws, allow=allow, servers=servers)
-    )
+
+    policy = wsp.default_permissions(ws, allow=allow, servers=servers)
+    ctx = wsp.tool_context(ws, store, session_id, policy)
+    refresh_kernel_tools(ws, ctx, registry, policy)
     async with AsyncExitStack() as stack:
         for cfg in servers:
             try:
@@ -535,11 +548,9 @@ async def _serve(ws: wsp.Workspace, allow: list[PermissionClass], external: bool
             except Exception as exc:  # one broken server must not take the others down
                 err.print(f"[yellow]mcp server {cfg.name} unavailable: {exc}[/yellow]")
         err.print(f"bioquorum MCP server: project {ws.name}, session {session_id}")
-        server = build_server(
-            registry.definitions(), mcp_call_fn(registry, ctx), version=__version__
-        )
+        server = build_server(registry.definitions, mcp_call_fn(registry, ctx), version=__version__)
         try:
-            await serve_stdio(server)
+            await serve_stdio(server, dynamic_tools=True)
         finally:
             assert ctx.kernels is not None
             await ctx.kernels.shutdown_all()

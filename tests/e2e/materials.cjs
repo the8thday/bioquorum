@@ -83,9 +83,7 @@ module.exports = async function materials(page) {
   await button("Create research line").click();
   await button("Create a session for uploads").waitFor();
   await button("Create a session for uploads").click();
-  await page.getByLabel("Session title").fill("Independent intake");
-  await button("Continue").click();
-  await page.getByRole("heading",{name:"Independent intake"}).waitFor();
+  await page.getByRole("heading",{name:"Research session",exact:true}).waitFor();
   await button("Materials").click();
   await page.reload();
   await page.getByRole("option",{name:"Independent research",exact:true}).waitFor({state:"attached"});

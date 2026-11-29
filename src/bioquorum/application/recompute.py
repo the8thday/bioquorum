@@ -8,7 +8,7 @@ from graphlib import CycleError, TopologicalSorter
 
 from bioquorum.application import materials, programs
 from bioquorum.application.controls import ResearchControls
-from bioquorum.application.environment import project_environment
+from bioquorum.application.environment import project_environment, selected_lock_kind
 from bioquorum.application.program_lineage import downstream
 from bioquorum.core import events as ev
 from bioquorum.core.enums import Actor, ClaimKind, PermissionClass, PermissionScope
@@ -432,6 +432,7 @@ async def _execute(
             permissions=policy,
             classification=ws.classification,
             env_lock_hash=lock,
+            env_lock_kind=selected_lock_kind(ws.root, python, lock),
             cas=ws.cas(),
         )
         result = await invoke(spec, {}, new_ctx, causation_id=ctx.requested_event_id)

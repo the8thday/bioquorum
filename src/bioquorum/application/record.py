@@ -181,6 +181,8 @@ def snapshot(controls: ResearchControls, sid: str, *, turn_limit: int | None = N
     if turn_limit is not None and turn_limit < 1:
         raise ValueError("Invalid research record window")
     controls.check_session(sid)
+    # Read before the snapshot so project changes racing with this read are replayed.
+    project_seq = controls.store.last_seq(None)
     program_id = for_session(controls.store.db, controls.ws.project_id, sid)
     pending_claims: dict[str, set[str]] = {}
     replacements: dict[str, tuple[str, str]] = {}
@@ -244,6 +246,8 @@ def snapshot(controls: ResearchControls, sid: str, *, turn_limit: int | None = N
                 "id": e.id,
                 "seq": e.seq,
                 "question": p.question,
+                "attachments": p.attachments,
+                "references": [r.model_dump(exclude_none=True) for r in p.references],
                 "selections": [
                     r.model_dump(exclude_none=True) for r in p.references if r.kind == "artifact"
                 ],
@@ -334,6 +338,7 @@ def snapshot(controls: ResearchControls, sid: str, *, turn_limit: int | None = N
     return {
         "archived": is_archived(local),
         "last_seq": local[-1].seq,
+        "project_seq": project_seq,
         "has_earlier": has_earlier,
         "first_seq": first_seq,
         "questions": [q for q in questions if q["seq"] >= first_seq],

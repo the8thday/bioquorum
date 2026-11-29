@@ -35,16 +35,20 @@ QUERY_FIELDS = {
 }
 
 
+def public_record_body(text: str) -> str:
+    """Remove the public adapter's two provenance lines before parsing its record body."""
+    if text.startswith("Source URL: "):
+        lines = text.split("\n", 2)
+        if len(lines) == 3 and lines[1].startswith("Response SHA-256: "):
+            return lines[2]
+    return text
+
+
 def returned_count(part: ToolResultPart) -> int | None:
     """Count an explicit result page. Free text and ambiguous objects have unknown cardinality."""
     if part.is_error or not part.content or not all(isinstance(c, TextPart) for c in part.content):
         return None
-    raw = part.text().strip()
-    # The public query adapter prefixes the serialized response with its URL and digest.
-    if raw.startswith("Source URL: "):
-        lines = raw.split("\n", 2)
-        if len(lines) == 3 and lines[1].startswith("Response SHA-256: "):
-            raw = lines[2]
+    raw = public_record_body(part.text().strip())
     try:
         result = json.loads(raw)
     except (ValueError, RecursionError):

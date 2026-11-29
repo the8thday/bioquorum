@@ -226,3 +226,111 @@ async def test_review_registry_lookup_is_explicit_and_public_only(tmp_path, monk
             result = await http.post(path, json={"online_citations": True})
             assert result.status_code == (204 if level == Classification.PUBLIC else 400)
     assert calls == [False, False, True]
+
+
+async def test_long_unicode_plan_preserves_references_and_files(tmp_path):
+    from bioquorum.application import workspace
+    from bioquorum.application.controls import ResearchControls
+
+    c = ResearchControls(workspace.init_project(tmp_path))
+    sid = c.new_session("Unicode input")
+    base = f"/api/sessions/{sid}"
+    transport = httpx2.ASGITransport(app=create_app(c, HOST))
+    async with httpx2.AsyncClient(
+        transport=transport, base_url=ORIGIN, headers={"Origin": ORIGIN}
+    ) as http:
+        file = (
+            await http.post(
+                base + "/artifacts?name=study.txt",
+                content=b"test",
+                headers={"content-type": "application/octet-stream"},
+            )
+        ).json()
+        body = {"question": "样" * 12000, "steps": ["Check data"], "attachments": [file["id"]]}
+        assert (await http.post(base + "/turns", json=body)).status_code == 202
+        turn = (await http.get(base)).json()["turns"][0]
+        assert turn["attachments"] == [file["id"]]
+        assert turn["references"] == []
+        assert (
+            await http.post(base + "/turns", json={"question": "样" * 12001})
+        ).status_code == 400
+
+
+async def test_archived_workbench_rejects_writes_before_model_or_tool_use(tmp_path):
+    c = demo.make_demo(tmp_path)
+    sid = c.new_session("Archived")
+    c.archive(sid)
+    seq = c.store.last_seq(sid)
+    transport = httpx2.ASGITransport(app=create_app(c, HOST))
+    async with httpx2.AsyncClient(
+        transport=transport, base_url=ORIGIN, headers={"Origin": ORIGIN}
+    ) as http:
+        base = f"/api/sessions/{sid}"
+        for path, body in [
+            ("/answers/answer/review", {}),
+            ("/claims/claim/rerun", {}),
+            (
+                "/claims/claim/replication",
+                {"question": "q", "definitions": {}, "max_estimated_usd": 1},
+            ),
+            ("/project-note", {"body": "note", "prior_revision": None}),
+            ("/bundles", {}),
+            ("/stop", {}),
+            ("/permissions/request", {"grant": False}),
+            ("/connectors/connector/reconnect", {}),
+        ]:
+            response = await http.post(base + path, json=body)
+            assert response.status_code == 409, (path, response.text)
+            assert "archived" in response.json()["detail"].lower()
+        assert (await http.get(base)).status_code == 200
+    assert c.store.last_seq(sid) == seq
+
+
+async def test_project_review_invalidation_reaches_open_record(tmp_path):
+    import asyncio
+
+    from starlette.requests import Request
+
+    from bioquorum.server.app import surface
+
+    c = demo.make_demo(tmp_path)
+    sid = c.new_session("Open record")
+    path = f"/api/sessions/{sid}"
+    app = create_app(c, HOST)
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url=ORIGIN) as http:
+        snapshot = (await http.get(path)).json()
+    cursor = snapshot["project_seq"]
+    c.store.append(
+        ev.ClaimReviewFlagged(
+            project_id=c.ws.project_id, program_id="p", claim_id="c", material_version_id="v"
+        ),
+        session_id=None,
+        actor=Actor.USER,
+    )
+    assert c.store.last_seq(sid) == snapshot["last_seq"]
+    route = next(
+        r for r in surface(c, HOST)["routes"] if getattr(r, "path", "").endswith("/{sid}/events")
+    )
+
+    async def receive():
+        await asyncio.Event().wait()
+        return {"type": "http.disconnect"}
+
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": path + "/events",
+            "headers": [],
+            "query_string": f"after={snapshot['last_seq']}&project_after={cursor}".encode(),
+            "path_params": {"sid": sid},
+        },
+        receive,
+    )
+    stream = (await route.endpoint(request)).body_iterator
+    await anext(stream)
+    try:
+        frame = await asyncio.wait_for(anext(stream), 1)
+        assert "event: change" in frame and "project_record_changed" in frame
+    finally:
+        await stream.aclose()

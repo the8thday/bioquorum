@@ -4,7 +4,7 @@ import { Splitter, useSidebarLayout } from "./SidebarLayout";
 import { ResultViewer, type ResultItem } from "./ResultViewer";
 import { EvidenceIndex } from "./EvidenceIndex";
 import { Onboarding } from "./Onboarding";
-import { Artifacts, Upload, type Product } from "./Artifacts";
+import { answerArtifact, Artifacts, Upload, type Product } from "./Artifacts";
 import { ActivityFeed } from "./Activity";
 import { Composer, permissionLabels } from "./Composer";
 import { EvidenceDialog, readEvidence } from "./Evidence";
@@ -178,7 +178,8 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
     requestAnimationFrame(() => document.getElementById("question")?.focus());
     return true;
   }
-  const quote = project.references ? add : undefined;
+  const isArchived = Boolean(id && (record?.archived ?? project.archived_sessions?.some(s => s.id === id)));
+  const quote = project.references && !isArchived ? add : undefined;
   function quoteText(_item: TurnRef, visibleText?: string, note?: string) {
     const excerpt = (visibleText ?? "").trim();
     const quoted = excerpt ? "> " + excerpt.replace(/\n+/g, "\n> ") : "";
@@ -207,7 +208,6 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
   const [preset, setPreset] = useState(Number(fill));
   const allSessions = [...project.sessions, ...(project.archived_sessions ?? [])];
   const title = allSessions.find(s => s.id === id)?.title ?? "Start a research session";
-  const isArchived = Boolean(id && (record?.archived || project.archived_sessions?.some(s => s.id === id)));
   const running = record?.turns.some(t => t.seq >= 0 && t.status === "running");
   const awaitingPermission = !!record?.permissions.length;
   const executing = !!running && !awaitingPermission && connection === "Connected";
@@ -347,15 +347,8 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
     group.items.push(p);
     groups.set(key,group);
   }
-  function resolveArtifact(rawPath: string) {
-    if (!base) return null;
-    const cleaned = rawPath.replace(/^(?:sandbox:|file:\/\/)/i, "").split(/[?#]/)[0];
-    const baseName = cleaned.split("/").filter(Boolean).pop() ?? "";
-    if (!baseName) return null;
-    const match = [...products].reverse().find(p => {
-      const pBase = p.name.split("/").filter(Boolean).pop() ?? p.name;
-      return p.name === cleaned || pBase === baseName || pBase.toLowerCase() === baseName.toLowerCase();
-    });
+  function resolveArtifact(rawPath: string, answerSeq: number) {
+    const match = answerArtifact(products,answerSeq,rawPath);
     if (!match) return null;
     return {
       name: match.name,
@@ -369,7 +362,7 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
     ...record.figures.map(f => ({seq: f.seq, view: <article key={"f" + f.seq} className="panel figure"><h2>Recorded figure</h2>
       <button className="figure-trigger" aria-label="Open recorded figure" onClick={()=>{const p=resultFigures.get(f.id);if(p)openResult(p);}}>
         <img src={figurePath(base, f.hash)} loading="lazy" alt="Figure from the recorded calculation"/><span>Open figure <Icon name="arrow"/></span></button>{quote && <button className="quiet" onClick={() => quote({kind:"figure",id:f.hash,name:f.run_id})}>Quote figure</button>}</article>})),
-    ...record.answers.map(a => ({seq: a.seq, view: <AnswerCard discuss={project.first_pass ? add : undefined} openTable={openResult} resolveArtifact={resolveArtifact} turnProducts={a.turn ? answerProducts.get(a.turn) : undefined} openProduct={openResult} base={base} addReference={quote} key={a.id} answer={a} example={!!project.example}
+    ...record.answers.map(a => ({seq: a.seq, view: <AnswerCard discuss={!isArchived && project.first_pass ? add : undefined} openTable={openResult} resolveArtifact={path=>resolveArtifact(path,a.seq)} turnProducts={a.turn ? answerProducts.get(a.turn) : undefined} openProduct={openResult} base={base} addReference={quote} key={a.id} answer={a} archived={isArchived} example={!!project.example}
       verification={record.verification} onEvidence={(answer, ref) => evidence(answer, ref).catch(report)}
       onlineReviewAvailable={!project.example && project.classification==="public"}
       onReview={(answer,online) => mutate("/answers/" + answer + "/review", {online_citations:!!online}).catch(report)}
@@ -439,7 +432,7 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
       {!project.example && <button className="quiet" onClick={() => setModal({kind: "permissions"})}>Permissions{record?.session_grants?.length ? ` (${record.session_grants.length})` : ""}</button>}
       {project.project_notes && <button className="quiet" onClick={() => request<Note>(base + "/project-note").then(data =>
         setModal({kind: "note", data})).catch(report)}>Project note</button>}
-      <button className="quiet" disabled={running || !record?.answers.length} onClick={() => exportBundle().catch(report)}>Export research bundle</button>
+      <button className="quiet" disabled={isArchived || running || !record?.answers.length} onClick={() => exportBundle().catch(report)}>Export research bundle</button>
       <button className="quiet" onClick={() => setModal({kind: "context"})}>Model context</button>
       <button className="quiet" onClick={() => setModal({kind: "usage"})}>Model usage</button>
       <button className="quiet" disabled={isArchived} onClick={() => setModal({kind: "rename",id,title})}>Rename session</button>
@@ -466,7 +459,7 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
     <section id="record" aria-label="Research record">{record?.has_earlier && <button className="quiet" onClick={()=>earlier().catch(report)}>Show earlier research</button>}{cards.length ? cards.map(c => c.view)
       : project.example && (!id || record) && <Intro start={() => start().catch(report)}/>}</section>
     {record && running && progress && <p role="status" className="generation-progress">{progress}</p>}
-    {(quote || (!project.example && !!id)) && !modal && <SelectedText add={quote ?? quoteText}/>}
+    {(!isArchived && (quote || (!project.example && !!id))) && !modal && <SelectedText add={quote ?? quoteText}/>}
     </div>
     <div className="compose-dock">
     {((record && !isArchived) || home && !project.example) && <Composer draftPlan={async q=>{
@@ -500,8 +493,8 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
         evidence={(answer,ref)=>evidence(answer,ref).catch(report)}/> : panel==="Evidence" && id ? <EvidenceIndex answers={record?.answers ?? []} open={(a,r) => evidence(a,r).catch(report)}/> :
        panel==="Usage" && id ? <UsageDialog inline base={base} seq={record?.last_seq ?? 0} close={close}/> :
        panel==="Context" && id ? <ContextDialog inline base={base} worker={worker} seq={record?.last_seq ?? 0} example={!!project.example}
-         active={!!running || !!record?.pending_plan} close={close} fork={() => setModal({kind:"fork"})}/> :
-       panel==="Artifacts" && id ? <Artifacts base={base} rows={record?.products} open={openResult} attach={attach}/> :
+         active={!!running || !!record?.pending_plan} archived={isArchived} close={close} fork={() => setModal({kind:"fork"})}/> :
+       panel==="Artifacts" && id ? <Artifacts base={base} rows={record?.products} open={openResult} attach={isArchived ? undefined : attach}/> :
        <ActivityFeed currentState={awaitingPermission ? "Awaiting permission" : running ? "Research running" : record?.pending_plan ? "Awaiting approval" : "Session idle"} quote={quote} items={record?.activity ?? []} connection={connection} progress={progress}/>}</div>
     </div>
     {(modal?.kind === "new" || modal?.kind === "fork" || modal?.kind === "rename") && <NameDialog mode={modal.kind}
@@ -511,10 +504,10 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
         else await create(name, modal.kind === "fork");
       }}/>}
     {modal?.kind === "context" && <ContextDialog base={base} worker={worker} seq={record?.last_seq ?? 0}
-      active={!!running || !!record?.pending_plan} example={!!project.example} close={close} fork={() => setModal({kind: "fork"})}/>}
+      active={!!running || !!record?.pending_plan} archived={isArchived} example={!!project.example} close={close} fork={() => setModal({kind: "fork"})}/>}
     {modal?.kind === "preferences" && <WorkbenchSettings initial={modal.section} base={base} newProject={()=>{close();requestAnimationFrame(()=>document.getElementById("new-project")?.click());}} openModels={()=>setModal({kind:"model-settings"})} openProjectSettings={()=>setModal({kind:"settings"})} value={prefs} saved={setPrefs} close={close}/>}
     {modal?.kind === "research-tools" && <ResearchTools session={!!id} close={close} open={openTool}/>}
-    {(modal?.kind === "settings" || modal?.kind === "model-settings" || modal?.kind === "chat-settings") && <SettingsDialog initialSection={modal.kind==="settings" ? modal.section : undefined} removeProject={()=>{close();projectActions.current?.remove();}} modelsFirst={modal.kind==="model-settings"} quick={modal.kind === "chat-settings"} base={base} close={close} saved={async () => {await select(id,false,!id); if (id) await refresh();}}/>}
+    {(modal?.kind === "settings" || modal?.kind === "model-settings" || modal?.kind === "chat-settings") && <SettingsDialog initialSection={modal.kind==="settings" ? modal.section : undefined} removeProject={()=>{close();projectActions.current?.remove();}} modelsFirst={modal.kind==="model-settings"} quick={modal.kind === "chat-settings"} base={isArchived ? "" : base} close={close} saved={async () => {await select(id,false,!id); if (id) await refresh();}}/>}
     <InboxNotifications enabled={!!prefs.inbox_notifications} show={()=>setModal({kind:"inbox"})}/>
     {(modal?.kind === "tasks" || modal?.kind === "inbox") && <Tasks inbox={modal.kind==="inbox"} close={close} open={(sid,target)=>{
       close();showMaterials(false);
@@ -554,7 +547,7 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
               </li>
             ))}
           </ul>
-          <button type="button" className="quiet danger reset-grants" onClick={() => {
+          <button type="button" className="quiet danger reset-grants" disabled={isArchived} onClick={() => {
             void mutate("/permissions/reset", {}).then(close).catch(report);
           }}>Reset session grants</button>
         </> : <p className="muted">No session-specific grants recorded yet.</p>}
@@ -577,7 +570,7 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
       </div>
     </Dialog>}
     {modal?.kind === "audit" && <AuditDialog initial={modal.data} path={base + "/audit"} close={close}/>}
-    {modal?.kind === "note" && <NoteDialog initial={modal.data} path={base + "/project-note"} close={close}
+    {modal?.kind === "note" && <NoteDialog readOnly={isArchived} initial={modal.data} path={base + "/project-note"} close={close}
       saved={() => {close(); setMessage("Project note saved.");}}/>}
     {modal?.kind === "replication" && <ReplicationDialog estimate={modal.estimate} close={close}
       start={body => {close(); runVerification(modal.path, body).catch(report);}}/>}

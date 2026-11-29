@@ -77,7 +77,7 @@ export function inlineText(text: string, resolveArtifact?: ArtifactResolver): Re
         );
       }
       return (
-        <span key={i} className="inline-artifact-missing" title="File was not recorded in this session">
+        <span key={i} className="inline-artifact-missing" title="No unique recorded file matched this link when the answer was written">
           <span hidden>[</span>
           {label}
           <span hidden>{part.slice(end)}</span>

@@ -119,7 +119,9 @@ def conversation_controls(directory: str) -> ResearchControls:
             tools = {tool.name for tool in info.function_tools}
             assert {"clinical_trials", "search_papers", "get_abstract"} <= tools
             answer += "\nStudy 17 is described in [Trial registry](https://example.org/?query=17%20weeks)."
-            answer += "\nSee [10.1000/example](https://doi.org/10.1000/example) for the publication."
+            answer += (
+                "\nSee [10.1000/example](https://doi.org/10.1000/example) for the publication."
+            )
         return pa.ModelResponse(parts=[pa.TextPart(content=answer)])
 
     controls = ResearchControls(

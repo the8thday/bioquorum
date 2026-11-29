@@ -1,3 +1,5 @@
+import pytest
+
 from bioquorum.core import events as ev
 from bioquorum.core.enums import Actor, ClaimKind, DataKind
 from bioquorum.core.hashing import code_hash, sha256_bytes
@@ -147,3 +149,41 @@ def test_artifact_figure_supersedes_raw_run_figure_without_duplication():
     ]
     linked = trace(events, versions, {}).downstream("v1")
     assert [f["id"] for f in linked["figures"]] == ["ver1"]
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [
+        ev.RunFailed(run_id="loader", error="later statement failed"),
+        ev.RunTimedOut(run_id="loader", timeout_s=1),
+        ev.RunCancelled(run_id="loader"),
+    ],
+)
+def test_inputs_from_interrupted_cell_follow_retained_kernel_state(ending):
+    versions = [{"id": "v1", "hash": DIGEST, "upload_path": "data.csv"}]
+
+    def calculate(rid, kernel):
+        return ev.RunStarted(
+            run_id=rid, kernel_id=kernel, code="measure", code_hash=code_hash("measure")
+        )
+
+    rows = [
+        start("loader", "data.csv", kernel="shared"),
+        ending,
+        calculate("measurement", "shared"),
+        ev.RunFinished(
+            run_id="measurement", run_key="result", values=[NamedValue(name="n", value=2)]
+        ),
+        ev.ClaimExtracted(
+            claim_id="claim",
+            source_event_id="answer",
+            kind=ClaimKind.NUMERIC,
+            text="n = {{n}}",
+            refs=[ValueRef(name="n", run_id="measurement")],
+        ),
+        calculate("fresh", "new-kernel"),
+    ]
+    impact = trace([event(p, "session") for p in rows], versions, {}).downstream("v1")
+    assert [row["id"] for row in impact["runs"]] == ["loader", "measurement"]
+    assert [row["id"] for row in impact["values"]] == ["measurement/n"]
+    assert [row["id"] for row in impact["claims"]] == ["claim"]

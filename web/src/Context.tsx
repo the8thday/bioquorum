@@ -7,8 +7,8 @@ interface ContextInfo {
   message_counts?: Record<string,number>; skills: string[]; notes: number; sources: number;
   summaries: {from_seq: number; to_seq: number; summary: string; summarizer_model: string}[];
 }
-export function ContextDialog({inline,base, worker, seq, example, active, close, fork}: {
-  inline?:boolean; base: string; worker: string; seq: number; example: boolean; active: boolean;
+export function ContextDialog({inline,base, worker, seq, example, active, archived, close, fork}: {
+  archived?: boolean; inline?:boolean; base: string; worker: string; seq: number; example: boolean; active: boolean;
   close: () => void; fork: () => void;
 }) {
   const path = base + "/context" + (worker ? "?worker=" + encodeURIComponent(worker) : "");
@@ -48,7 +48,7 @@ export function ContextDialog({inline,base, worker, seq, example, active, close,
       {data.summaries.length ? data.summaries.map((s,i) => <details key={i}><summary>Events {s.from_seq}–{s.to_seq} · {s.summarizer_model}</summary><p>{s.summary}</p></details>)
         : <p>No saved summaries.</p>}
       <p>Compaction changes the conversation sent to the model. Evidence links keep using the original research record.</p>
-      <div className="actions"><button className="primary" disabled={busy || active || example} onClick={compact}>
+      <div className="actions"><button className="primary" disabled={busy || active || archived || example} onClick={compact}>
         {busy ? "Compacting…" : "Compact now"}</button>
         <button className="quiet" disabled={active || busy} onClick={fork}>Fork from here</button></div>
       {example && <p className="muted">The offline example has no recorded summarizer response.</p>}</>}

@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from bioquorum.core.messages import Message, TextPart, ToolCallPart
@@ -26,7 +26,7 @@ _PATTERNS = [
         r"|\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"  # JWTs
     ),
     re.compile(
-        r"""(?i)(["']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|passwd)["']?\s*[=:]\s*["']?)([^\s'"&,}\]]+)"""
+        r"""(?i)((?<![\w-])["']?(?:[a-z0-9]+[_-])*(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|passwd)["']?\s*(?:=(?!=)|:)\s*["']?)([^\s'"&,}\]]+)"""
     ),
     re.compile(r"(?i)(bearer\s+)([A-Za-z0-9._\-]{12,})"),
 ]
@@ -44,14 +44,22 @@ _SENSITIVE_KEY = re.compile(
 )
 
 
-def public_url(value: str, *, strip_query: bool = True) -> str:
+def public_url(value: str, *, strip_query: bool = True, strip_fragment: bool = True) -> str:
     """Omit bearer material from signed locators while retaining public dataset identifiers."""
     try:
         parts = urlsplit(value)
         signed = (strip_query and bool(parts.query)) or any(
             _SENSITIVE_KEY.search(key) for key, _ in parse_qsl(parts.query)
         )
-        if parts.username is None and parts.password is None and not signed and not parts.fragment:
+        private_fragment = bool(parts.fragment) and (
+            strip_fragment or any(_SENSITIVE_KEY.search(k) for k, _ in parse_qsl(parts.fragment))
+        )
+        if (
+            parts.username is None
+            and parts.password is None
+            and not signed
+            and not private_fragment
+        ):
             return value
         return urlunsplit(
             (
@@ -59,7 +67,7 @@ def public_url(value: str, *, strip_query: bool = True) -> str:
                 parts.netloc.rsplit("@", 1)[-1],
                 parts.path,
                 "" if signed else parts.query,
-                "",
+                "" if private_fragment else parts.fragment,
             )
         )
     except ValueError:
@@ -114,14 +122,40 @@ def recorded_message(message: Message, root: Path | None = None) -> Message:
     return message.model_copy(update={"parts": parts})
 
 
-def redact(text: str) -> str:
-    text = _URL.sub(lambda m: public_url(m[0], strip_query=False), text)
+def redact(text: str, *, strip_fragment: bool = True) -> str:
+    text = _URL.sub(
+        lambda m: public_url(m[0], strip_query=False, strip_fragment=strip_fragment), text
+    )
     for value in sorted(_KNOWN, key=len, reverse=True):
         text = text.replace(value, MASK)
     text = _PATTERNS[0].sub(MASK, text)
     text = _PATTERNS[1].sub(lambda m: f"{m.group(1)}{MASK}", text)
     text = _PATTERNS[2].sub(lambda m: f"{m.group(1)}{MASK}", text)
     return text
+
+
+class SensitiveRecordError(ValueError):
+    """A record contained information the credential policy would remove."""
+
+
+def require_recordable(text: str) -> None:
+    """Reject evidence that cannot be preserved verbatim under the credential policy."""
+    if redact(text, strip_fragment=False) != text:
+        raise SensitiveRecordError("Sensitive text cannot be recorded as reproducible evidence")
+
+
+def check_recordable_stream(stream: IO[bytes], *, known_text: bool = False) -> None:
+    """Check text artifacts without loading an entire multiline file into memory."""
+    if not known_text and b"\x00" in stream.read(8192):
+        return
+    stream.seek(0)
+    for line in stream:
+        require_recordable(line.decode("utf-8", errors="replace"))
+
+
+def check_recordable_file(path: Path, *, known_text: bool = False) -> None:
+    with path.open("rb") as stream:
+        check_recordable_stream(stream, known_text=known_text)
 
 
 class SecretError(Exception):

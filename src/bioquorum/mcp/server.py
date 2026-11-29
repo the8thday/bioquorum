@@ -14,8 +14,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import mcp_types as types
-from mcp.server import Server
+from mcp.server import NotificationOptions, Server
 from mcp.server.stdio import stdio_server
+from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
 from bioquorum.core.messages import UNTRUSTED_NOTICE
 
@@ -36,28 +37,39 @@ CallFn = Callable[[str, dict[str, Any]], Awaitable[OutResult]]
 
 
 def build_server(
-    definitions: Sequence[dict[str, Any]],
+    definitions: Sequence[dict[str, Any]] | Callable[[], Sequence[dict[str, Any]]],
     call: CallFn,
     *,
     name: str = "bioquorum",
     version: str = "",
 ) -> Server[Any]:
-    tools = [
-        types.Tool(name=d["name"], description=d["description"], input_schema=d["input_schema"])
-        for d in definitions
-    ]
-    known = {t.name for t in tools}
+    def current() -> Sequence[dict[str, Any]]:
+        return definitions() if callable(definitions) else definitions
 
     async def on_list_tools(_ctx: Any, _params: Any) -> types.ListToolsResult:
-        return types.ListToolsResult(tools=tools)
+        return types.ListToolsResult(
+            tools=[
+                types.Tool(
+                    name=d["name"], description=d["description"], input_schema=d["input_schema"]
+                )
+                for d in current()
+            ]
+        )
 
-    async def on_call_tool(_ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+    async def on_call_tool(ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+        known = {d["name"] for d in current()}
         if params.name not in known:
             return types.CallToolResult(
                 content=[types.TextContent(type="text", text=f"Unknown tool '{params.name}'")],
                 is_error=True,
             )
         out = await call(params.name, dict(params.arguments or {}))
+        if (
+            callable(definitions)
+            and ctx.protocol_version not in MODERN_PROTOCOL_VERSIONS
+            and known != {d["name"] for d in current()}
+        ):
+            await ctx.session.send_tool_list_changed()
         content: list[Any] = []
         for item in out.items:
             if isinstance(item, OutImage):
@@ -81,6 +93,12 @@ def build_server(
     )
 
 
-async def serve_stdio(server: Server[Any]) -> None:
+async def serve_stdio(server: Server[Any], *, dynamic_tools: bool = False) -> None:
     async with stdio_server() as (read, write):
-        await server.run(read, write, server.create_initialization_options())
+        await server.run(
+            read,
+            write,
+            server.create_initialization_options(
+                notification_options=NotificationOptions(tools_changed=dynamic_tools),
+            ),
+        )

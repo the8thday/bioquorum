@@ -11,6 +11,7 @@ from importlib.resources import files
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -350,7 +351,7 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
         return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
     async def ask(request: Request) -> Response:
-        body = await _body(request, Question)
+        body = await _body(request, Question, limit=512 * 1024)
         turn = controls.submit(
             _sid(request),
             body.question,
@@ -364,7 +365,7 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
         return JSONResponse({"turn_id": turn.id}, status_code=202)
 
     async def draft_plan(request: Request) -> Response:
-        body = await _body(request, PlanQuestion)
+        body = await _body(request, PlanQuestion, limit=160 * 1024)
         return JSONResponse(await controls.draft_plan(_sid(request), body.question))
 
     async def plan(request: Request) -> Response:
@@ -454,7 +455,9 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
         return JSONResponse(artifacts.catalog(controls, sid), headers={"Cache-Control": "no-store"})
 
     async def product_file(request: Request) -> Response:
-        path, name = artifacts.download(controls, _sid(request), request.path_params["id"])
+        path, name = await run_in_threadpool(
+            artifacts.download, controls, _sid(request), request.path_params["id"]
+        )
         return FileResponse(
             path,
             filename=name,
@@ -509,7 +512,6 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
         return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
     async def product_table(request: Request) -> Response:
-        from starlette.concurrency import run_in_threadpool
 
         params = request.query_params
         data = await run_in_threadpool(
@@ -559,7 +561,9 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
         return JSONResponse(await verify.export_bundle(controls, _sid(request)), status_code=201)
 
     async def download_bundle(request: Request) -> Response:
-        path = verify.bundle_file(controls, _sid(request), request.path_params["bundle_id"])
+        path = await run_in_threadpool(
+            verify.bundle_file, controls, _sid(request), request.path_params["bundle_id"]
+        )
         return FileResponse(
             path,
             filename=f"bioquorum-{path.name}",
@@ -614,13 +618,18 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
             cursor = int(
                 request.headers.get("last-event-id", request.query_params.get("after", "-1"))
             )
+            project_after = request.query_params.get("project_after")
+            project_cursor = int(project_after) if project_after is not None else None
         except ValueError:
             raise ValueError("Invalid event cursor") from None
         if not -1 <= cursor <= controls.store.last_seq(sid):
             raise ValueError("Invalid event cursor")
 
+        if project_cursor is not None and not -1 <= project_cursor <= controls.store.last_seq(None):
+            raise ValueError("Invalid project event cursor")
+
         async def stream():
-            nonlocal cursor
+            nonlocal cursor, project_cursor
             yield "retry: 1500\n\n"
             progress = None
             idle = 0
@@ -632,6 +641,26 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
                 for event in changes:
                     cursor = event.seq
                     yield f"id: {cursor}\nevent: change\ndata: {json.dumps(event.type)}\n\n"
+                if project_cursor is not None:
+                    # The snapshot also reads these project records. The session cursor
+                    # stays session-local for legacy readers and Last-Event-ID replay.
+                    project_events = controls.store.read(
+                        None,
+                        from_seq=project_cursor + 1,
+                        types=(
+                            "session_attached",
+                            "claim_review_flagged",
+                            "claim_review_cleared",
+                            "material_superseded",
+                            "material_withdrawn",
+                            "recompute_finished",
+                        ),
+                        newest_first=True,
+                        limit=1,
+                    )
+                    if project_events:
+                        project_cursor = project_events[0].seq
+                        yield 'event: change\ndata: "project_record_changed"\n\n'
                 live = controls.tasks.get(sid)
                 seen = (live.turn_id, live.characters) if live and live.characters else None
                 if seen != progress:

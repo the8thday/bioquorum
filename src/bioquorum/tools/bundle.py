@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,10 +20,19 @@ from bioquorum.core.ids import new_id
 from bioquorum.core.messages import Message, TextPart
 from bioquorum.core.refs import DataRef, QuoteRef
 from bioquorum.core.review_record import answer_reviews
-from bioquorum.policy.secrets import display_path, download_text, recorded_args, redact
+from bioquorum.core.verification import EnvironmentLockKind
+from bioquorum.policy.secrets import (
+    display_path,
+    download_text,
+    recorded_args,
+    redact,
+    require_recordable,
+)
+from bioquorum.provenance.bundle_credentials import check_bundle_credentials
 from bioquorum.provenance.manifest import build_manifest
 from bioquorum.provenance.methods import methods_draft
 from bioquorum.runtime.values import PRELUDE
+from bioquorum.tools.builtin.packages import PROJECT_ENV_DIR, PROJECT_LOCK_FILE
 from bioquorum.tools.context import ToolContext
 from bioquorum.tools.replay import (
     NoArguments,
@@ -40,11 +50,9 @@ cd -- "$(dirname -- "$0")"
 if [ "${1:-}" = "--verify-only" ]; then
     exit 0
 fi
-if [ -f env/pixi.lock ]; then
-    exec pixi run --locked --manifest-path env/pixi.toml python "$PWD/run.py"
-fi
-exec "${PYTHON:-python3}" run.py
 """
+PIXI_COMMAND = 'exec pixi run --locked --manifest-path env/pixi.toml python "$PWD/run.py" "$@"\n'
+LOCAL_COMMAND = 'exec "${PYTHON:-python3}" run.py "$@"\n'
 
 
 def _event_row(event: ev.Event) -> dict | None:
@@ -88,19 +96,23 @@ def _event_row(event: ev.Event) -> dict | None:
     }
 
 
-def export_spec(
-    project_name: str,
-    evidence_sources: Mapping[str, str],
-    answer_quotes: Sequence[QuoteRef],
-    *,
-    program_members: frozenset[str] | None = None,
-    through_seq: int | None = None,
-) -> ToolSpec:
-    async def handler(args: NoArguments, ctx: ToolContext) -> ToolResult:
-        event_log = ctx.store.history(ctx.session_id, members=program_members, to_seq=through_seq)
+@dataclass(frozen=True)
+class SessionBundle:
+    project_name: str
+    event_log: Sequence[ev.Event]
+    evidence_sources: Mapping[str, str]
+    answer_quotes: Sequence[QuoteRef]
+    program_members: frozenset[str] | None
+
+    def write(self, ctx: ToolContext | ToolContext[None], directory: Path) -> ev.BundleExported:
+        """Write the captured session under its audited session or enclosing program command."""
+        event_log = self.event_log
+        program_members = self.program_members
+        evidence_sources = self.evidence_sources
+        answer_quotes = self.answer_quotes
         manifest = build_manifest(
             event_log,
-            project_name=project_name,
+            project_name=self.project_name,
             classification=ctx.classification,
             tool_version=__version__,
         )
@@ -196,9 +208,8 @@ def export_spec(
         blobs: dict[str, DataRef] = {}
         bundle_id = new_id()
         cas = ctx.require_cas()
-        exports = cas.root.parent / "exports"
-        exports.mkdir(parents=True, exist_ok=True)
-        with TemporaryDirectory(prefix="bq-export-", dir=exports) as tmp:
+        directory.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix="bq-export-", dir=directory) as tmp:
             root = Path(tmp)
             draft = root / "bundle"
             draft.mkdir()
@@ -241,6 +252,11 @@ def export_spec(
                         ],
                     }
                 )
+                require_recordable(start.code)
+                for value in run.values:
+                    for field in (value.name, value.value, value.unit, value.desc):
+                        if isinstance(field, str):
+                            require_recordable(field)
                 selected.append(run)
                 accepted.add(run.run_id)
                 write(run.code_path, start.code.encode())
@@ -299,21 +315,54 @@ def export_spec(
             ):
                 raise ValueError("The session has no exportable runs or retrieved evidence")
 
-            pixi = None
-            locks = {run.env_lock_hash for run in selected}
-            if selected and locks != {None}:
-                manifest_file, lock_file = ctx.workdir / "pixi.toml", ctx.workdir / "pixi.lock"
-                if len(locks) != 1 or not manifest_file.is_file() or not lock_file.is_file():
-                    raise ValueError("The selected runs do not share an available pixi environment")
-                lock = lock_file.read_bytes()
-                if env_lock_hash(lock) not in locks:
-                    raise ValueError("The pixi lock differs from the recorded environment")
-                config = manifest_file.read_bytes()
-                # Remote environment manifests can themselves carry secrets or setup commands.
-                # This archive exports the user's local, explicit project lock.
-                write("env/pixi.toml", config)
-                write("env/pixi.lock", lock)
-                pixi = "env/pixi.lock"
+            lock_files: dict[EnvironmentLockKind, tuple[str, bytes]] = {}
+            candidates: dict[EnvironmentLockKind, Path] = {
+                "pixi": ctx.workdir / "pixi.lock",
+                "uv": ctx.workdir / PROJECT_ENV_DIR / PROJECT_LOCK_FILE,
+            }
+            if any(run.env_lock_hash for run in selected):
+                for kind, candidate in candidates.items():
+                    try:
+                        data = candidate.read_bytes()
+                    except OSError:
+                        continue
+                    lock_files[kind] = (env_lock_hash(data), data)
+            included = set()
+            updated_records = []
+            for run, record in zip(selected, records, strict=True):
+                kind = starts[run.run_id].env_lock_kind
+                digest = run.env_lock_hash
+                if digest is not None and kind is None:
+                    # Earlier run events stored the digest alone. Infer only from a unique match.
+                    matches = [k for k, (sha, _) in lock_files.items() if sha == digest]
+                    kind = matches[0] if len(matches) == 1 else "unknown"
+                lock_path = None
+                if kind in lock_files and lock_files[kind][0] == digest:
+                    lock_path = "env/" + candidates[kind].name
+                    if kind not in included:
+                        write(lock_path, lock_files[kind][1])
+                        included.add(kind)
+                if digest and lock_path is None:
+                    limitations.append(
+                        {
+                            "run_id": run.run_id,
+                            "reason": "The recorded environment snapshot is unavailable",
+                        }
+                    )
+                updated_records.append(
+                    record.model_copy(update={"lock_kind": kind, "lock_path": lock_path})
+                )
+            records = updated_records
+            pixi_config = ctx.workdir / "pixi.toml"
+            if "pixi" in included:
+                if pixi_config.is_file():
+                    write("env/pixi.toml", pixi_config.read_bytes())
+                else:
+                    limitations.append({"reason": "The project pixi manifest is unavailable"})
+            # The launcher's default must reflect every included run, including unlocked runs.
+            paths = {record.lock_path for record in records}
+            pixi = "env/pixi.lock" if paths == {"env/pixi.lock"} and pixi_config.is_file() else None
+            requirements = "env/requirements.lock" if "uv" in included else None
 
             copied_artifacts = []
             for index, artifact in enumerate(manifest.artifacts):
@@ -346,7 +395,7 @@ def export_spec(
                 write("inventory.R", R_INVENTORY.encode())
             runner = files("bioquorum.runtime").joinpath("portable_runner.py").read_bytes()
             write("run.py", runner)
-            write("rerun.sh", SHELL.encode())
+            write("rerun.sh", (SHELL + (PIXI_COMMAND if pixi else LOCAL_COMMAND)).encode())
             (draft / "rerun.sh").chmod(0o755)
             overview = (
                 "# BioQuorum research bundle\n\n"
@@ -356,8 +405,9 @@ def export_spec(
             replay = (
                 "Review the archived code before running it. For trusted public bundles, run "
                 "`sh rerun.sh`. The locked route requires pixi; the unlocked route requires "
-                "a Python interpreter with jupyter_client and ipykernel. Set `PYTHON` to select it. "
-                "The comparison reports environment identity separately.\n"
+                "a Python interpreter with jupyter_client and ipykernel. Set `PYTHON` to select it, "
+                "or use `sh rerun.sh --run ID` to compare a run with a separately prepared environment. "
+                "Run records identify their snapshot and the runner compares actual kernel inventories.\n"
                 if selected
                 else "No computational runs are included. The archive supports integrity checks.\n"
             )
@@ -368,6 +418,12 @@ def export_spec(
                     + (
                         "See review/limitations.json for incomplete evidence or review.\n"
                         if limitations
+                        else ""
+                    )
+                    + (
+                        "The archived `env/requirements.lock` lists Python package versions for a prepared "
+                        "interpreter. Run the comparison with that interpreter.\n"
+                        if requirements
                         else ""
                     )
                     + replay
@@ -395,6 +451,7 @@ def export_spec(
                 files=metadata,
                 run_records=records,
                 pixi_lock_path=pixi,
+                requirements_lock_path=requirements,
             )
             write("manifest.json", packed.model_dump_json(indent=2).encode())
             filename = f"{bundle_id}.zip"
@@ -404,29 +461,41 @@ def export_spec(
                     if path.is_file():
                         archive.write(path, path.relative_to(draft).as_posix())
                 for ref in blobs.values():
-                    archive.write(cas.path(ref.content_hash), "objects/" + ref.content_hash)
+                    blob = cas.path(ref.content_hash)
+                    archive.write(blob, "objects/" + ref.content_hash)
+            check_bundle_credentials(temp_zip)
             os.chmod(temp_zip, 0o600)
-            temp_zip.replace(exports / filename)
+            temp_zip.replace(directory / filename)
             manifest_hash = sha256_file(draft / "manifest.json")
-        ctx.store.append(
-            ev.BundleExported(
-                bundle_id=bundle_id,
-                path=filename,
-                manifest_hash=manifest_hash,
-                run_ids=[r.run_id for r in selected],
-                claim_ids=[c.claim_id for c in claims],
-            ),
-            session_id=ctx.session_id,
-            actor=Actor.USER,
-            causation_id=ctx.requested_event_id,
+        return ev.BundleExported(
+            bundle_id=bundle_id,
+            path=filename,
+            manifest_hash=manifest_hash,
+            run_ids=[r.run_id for r in selected],
+            claim_ids=[c.claim_id for c in claims],
         )
-        return ToolResult.text(bundle_id)
 
-    return ToolSpec(
-        "export_research_bundle",
-        "Export the selected session as a research package.",
-        handler,
-        PermissionClass.WRITE_FS,
-        args_model=NoArguments,
-        target=lambda *_: "research-bundle",
-    )
+    def tool(self) -> ToolSpec:
+        async def handler(args: NoArguments, ctx: ToolContext) -> ToolResult:
+            directory = ctx.require_cas().root.parent / "exports"
+            exported = self.write(ctx, directory)
+            try:
+                ctx.store.append(
+                    exported,
+                    session_id=ctx.session_id,
+                    actor=Actor.USER,
+                    causation_id=ctx.requested_event_id,
+                )
+            except BaseException:
+                (directory / exported.path).unlink(missing_ok=True)
+                raise
+            return ToolResult.text(exported.bundle_id)
+
+        return ToolSpec(
+            "export_research_bundle",
+            "Export the selected session as a research package.",
+            handler,
+            PermissionClass.WRITE_FS,
+            args_model=NoArguments,
+            target=lambda *_: "research-bundle",
+        )

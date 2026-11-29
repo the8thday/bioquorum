@@ -140,6 +140,7 @@ async function verifyConversation(page) {
   await panel.getByText(/Events .*openai:fixture/).click();
   await panel.getByText("Earlier questions recorded.").waitFor();
   await panel.getByRole("button", {name: "Close context"}).click();
+  await page.getByLabel("Permission mode").selectOption("ask");
   await box.fill("Wait for permission");
   await button("Run research").click();
   await page.getByRole("heading", {name: "Permission requested"}).waitFor();
@@ -169,7 +170,11 @@ async function verifyConversation(page) {
   await page.getByRole("dialog").getByRole("button", {name: "Archive session"}).click();
   await page.getByRole("heading", {name: "Start a research session"}).waitFor();
   await page.reload();
-  await page.getByText("No sessions in this project yet.").waitFor();
+  await page.getByText("No active sessions.").waitFor();
+  await page.getByText("Archived (1)", {exact:true}).click();
+  await page.getByRole("button",{name:"Research log",exact:true}).click();
+  await page.getByText(/This session is archived/).waitFor();
+  assert.equal(await button("Run review").count(),0);
   const stored = await (await page.request.get(new URL("/api/sessions/" + sid, page.url()).href)).json();
   assert.equal(stored.turns.length, 5);
   assert.equal(stored.turns[3].status, "interrupted");
@@ -230,6 +235,7 @@ async function verifyConversation(page) {
       const initialInbox=returned.waitForResponse(response=>new URL(response.url()).pathname==="/api/inbox");
       await returned.getByRole("button",{name:"Save preferences"}).click();
       await initialInbox;
+      await returned.getByLabel("Permission mode").selectOption("ask");
       await returned.getByLabel("Research question").fill("Wait for permission");
       await returned.getByRole("button",{name:"Run research",exact:true}).click();
       await returned.getByRole("heading",{name:"Permission requested"}).waitFor();
@@ -245,7 +251,7 @@ async function verifyConversation(page) {
       await inbox.getByText("No pending items.").waitFor();
       await inbox.getByRole("button",{name:"Close list"}).click();
       await returned.getByLabel("Research question").fill("Inspect the archive");
-      await returned.getByLabel("Review a plan first").check();
+      await returned.getByTitle("Review and approve an analysis plan before running").click();
       await returned.getByRole("button",{name:"Draft steps with planner"}).click();
       await returned.waitForFunction(()=>document.querySelector("#steps")?.value==="Read local material");
       await returned.reload();
@@ -524,7 +530,8 @@ async function verifyConversation(page) {
       await chat.getByRole("button",{name:"Use public literature tools"}).click();
       await chat.getByRole("button",{name:"Save settings"}).click();
       await chat.waitFor({state:"hidden"});
-      await page.getByLabel("Dedicated literature lookup").check();
+      await page.getByTitle("Run a dedicated literature search subtask").click();
+      assert.ok(await page.getByLabel("Dedicated literature lookup").isChecked());
       assert.ok(await page.getByLabel("Review a plan first").isDisabled());
       await page.getByLabel("Research question").fill("Which publications address this question?");
       let sent;
@@ -695,7 +702,31 @@ async function verifyConversation(page) {
       await page.getByLabel("Research question").fill("这个数是怎么算的？");
       await page.getByRole("button", {name:"Run research"}).click();
       await page.getByText("The recorded code adds 17 and 6 eligible samples.", {exact:true}).first().waitFor();
-      console.log("Follow-up matched the cassette for the original code and declared value");
+      await page.getByRole("button", {name:"23",exact:true}).first().click();
+      await page.getByRole("button", {name:"Quote value in question"}).click();
+      await page.getByRole("button",{name:"Attach a file"}).click();
+      await page.getByLabel("Upload file").setInputFiles({name:"revision.csv",mimeType:"text/csv",buffer:Buffer.from("n\n2\n")});
+      await page.getByRole("button",{name:"Attach file",exact:true}).click();
+      await page.getByRole("list",{name:"Attached files"}).getByText("revision.csv").waitFor();
+      await page.getByLabel("Research question").fill("Review the selected evidence");
+      await page.getByTitle("Review and approve an analysis plan before running").click();
+      await page.getByLabel("Analysis plan").fill("Inspect file");
+      const capture = () => page.waitForRequest(r=>r.method()==="POST" && r.url().endsWith("/turns"));
+      const first = capture();
+      await page.getByRole("button",{name:"Submit plan"}).click();
+      const original = (await first).postDataJSON();
+      await page.getByRole("button",{name:"Revise plan"}).waitFor();
+      await page.reload();
+      await page.getByRole("button",{name:"Revise plan"}).click();
+      await page.getByRole("list",{name:"Attached files"}).getByText("revision.csv").waitFor();
+      await page.getByLabel("Analysis plan").fill("Inspect file headers");
+      const revised = capture();
+      await page.getByRole("button",{name:"Submit plan"}).click();
+      const resubmitted = (await revised).postDataJSON();
+      assert.deepEqual(resubmitted.attachments,original.attachments);
+      assert.deepEqual(resubmitted.references.map(r=>[r.kind,r.id,r.name]),original.references.map(r=>[r.kind,r.id,r.name]));
+      assert.deepEqual(resubmitted.steps,["Inspect file headers"]);
+      console.log("Verified value follow-up and revised plan with recorded file and evidence after reload");
       return;
     }
     if (process.env.BQ_TEST_CONVERSATION) {
@@ -777,7 +808,7 @@ async function verifyConversation(page) {
     await page.setViewportSize({width: 390, height: 844});
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.getByRole("button", {name: "Projects and sessions"}).click();
-    await page.getByRole("navigation", {name: "Sessions"}).getByRole("button", {name: "Compare a narrower set"}).click();
+    await page.getByRole("navigation", {name: "Sessions"}).getByRole("button", {name: "Compare a narrower set", exact: true}).click();
     await page.waitForFunction(() => document.activeElement === document.getElementById("session-name"));
     assert.deepEqual(errors, []);
     console.log("Workbench browser flow passed");

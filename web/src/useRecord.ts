@@ -36,7 +36,9 @@ export function useRecord(base: string) {
       try {
         const snapshot = await refresh();
         if (version !== generation) return;
-        stream = new EventSource(base + "/events?after=" + snapshot.last_seq);
+        const params = new URLSearchParams({after:String(snapshot.last_seq)});
+        if (snapshot.project_seq !== undefined) params.set("project_after",String(snapshot.project_seq));
+        stream = new EventSource(base + "/events?" + params);
         stream.onopen = () => setConnection("Connected");
         stream.onerror = () => setConnection("Reconnecting…");
         stream.addEventListener("change", () => {

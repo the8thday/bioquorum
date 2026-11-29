@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Generic
@@ -10,6 +11,7 @@ from typing import Generic
 from typing_extensions import TypeVar
 
 from bioquorum.core.enums import Actor, Classification
+from bioquorum.core.verification import EnvironmentLockKind
 from bioquorum.policy.permissions import PermissionPolicy
 from bioquorum.provenance.cas import ContentStore
 from bioquorum.runtime.manager import KernelManager
@@ -36,6 +38,11 @@ class ToolContext(Generic[SessionId]):
     # Set by invoke() for the duration of one call:
     call_id: str = ""
     requested_event_id: str | None = None
+    env_lock_kind: EnvironmentLockKind | None = None
+    kernel_environment: (
+        Callable[[], AbstractAsyncContextManager[tuple[str | None, EnvironmentLockKind | None]]]
+        | None
+    ) = None
 
     def require_cas(self) -> ContentStore:
         if self.cas is None:

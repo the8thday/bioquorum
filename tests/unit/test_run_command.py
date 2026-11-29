@@ -154,3 +154,38 @@ def test_evidence_list_keeps_source_labels():
     runner.print_answer(console, 'It acts on the liver [@s9 "reduces hepatic output"].', ev_)
     out = console.export_text()
     assert '"reduces hepatic output" [s9]' in out and "[s9] biomcp__get  call C9" in out
+
+
+def test_cli_preserves_revoked_targets(project):
+    from bioquorum.core.enums import PermissionClass
+    from bioquorum.policy.permissions import PermissionRequest
+
+    project.config["permissions"] = {"revoked": [["network", "fixture.example"]]}
+    rules = runner.permissions(project, yes=True, console=Console(), servers=[])
+    assert rules.lookup(PermissionRequest(PermissionClass.NETWORK, "fixture.example")) is None
+    allowed = rules.lookup(PermissionRequest(PermissionClass.NETWORK, "other.example"))
+    assert allowed and allowed.granted
+
+
+@pytest.mark.parametrize("archived", [True, False])
+async def test_cli_rejects_nonactive_session_before_model_or_events(project, archived):
+    from bioquorum.application.controls import ResearchControls
+    from bioquorum.core.ids import new_id
+
+    controls = ResearchControls(project)
+    sid = controls.new_session("Archived") if archived else new_id()
+    if archived:
+        controls.archive(sid)
+    before = controls.store.read(sid)
+    with pytest.raises(wsp.WorkspaceError, match=r"archived|not found"):
+        await runner.run_question(
+            project,
+            "New question",
+            console=Console(),
+            err=Console(),
+            session_id=sid,
+            yes=True,
+            review=False,
+            max_steps=1,
+        )
+    assert controls.store.read(sid) == before

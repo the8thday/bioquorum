@@ -34,7 +34,12 @@ from bioquorum.core.messages import Message, OpaqueBytes, ToolResultPart
 from bioquorum.core.refs import ClaimRef, DataRef, NamedValue
 from bioquorum.core.selections import ArtifactSelection
 from bioquorum.core.status import StatusTrigger, VerificationStatus
-from bioquorum.core.verification import Tolerance, ValueComparison, VerificationOutcome
+from bioquorum.core.verification import (
+    EnvironmentLockKind,
+    Tolerance,
+    ValueComparison,
+    VerificationOutcome,
+)
 
 # ----------------------------------------------------------------- registry
 
@@ -583,7 +588,7 @@ class SessionPermissionsReset(EventPayload):
 
 
 @register
-class RunStarted(EventPayload):
+class RunStartedV1(EventPayload):
     event_type: ClassVar[str] = "run_started"
     run_id: str
     kernel_id: str
@@ -599,6 +604,17 @@ class RunStarted(EventPayload):
     # Kernel isolation: "bwrap", "bwrap+net", "seatbelt" or "none" (ADR-017/026). None = recorded
     # before isolation existed.
     isolation: str | None = None
+
+
+@register
+class RunStarted(RunStartedV1):
+    schema_version: ClassVar[int] = 2
+    env_lock_kind: EnvironmentLockKind | None = None
+
+
+@upgrader("run_started", 1)
+def _legacy_run_lock(payload: dict[str, Any]) -> dict[str, Any]:
+    return {**payload, "env_lock_kind": None}
 
 
 @register

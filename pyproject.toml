@@ -9,6 +9,7 @@ license-files = ["LICENSE", "THIRD_PARTY.md"]
 authors = [{ name = "BioQuorum contributors" }]
 dependencies = [
   "pydantic>=2.9,<3",
+  "packaging>=24",            # PEP 508 requirements in project environments
   "python-ulid>=3.0,<4",
   "sqlalchemy>=2.0,<3",
   "alembic>=1.18,<2",
@@ -23,7 +24,7 @@ dependencies = [
   "mcp>=2.3,<3",               # official MCP SDK, mcp/ only (ARCHITECTURE.md §4)
   "pydantic-ai-slim[openai]>=2.68,<3",  # models/ only (ADR-003); slim: no telemetry deps
   "pyjwt[crypto]>=2.10,<3",  # OIDC signatures for Sign in with ChatGPT
-  "filelock>=3.16,<5",       # serialize rotating credentials across workbenches
+  "filelock>=4.2.10,<5",     # environment reader/writer locks and rotating credentials
   "httpx2>=2.16,<3",           # download_file (tools/); already pulled in by mcp and pydantic-ai
 ]
 

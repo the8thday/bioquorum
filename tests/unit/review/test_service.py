@@ -415,3 +415,38 @@ async def test_broken_check_does_not_mark_grounded_claim_reviewed(store):
     )
     assert result.errors
     assert result.claims[0].status is VerificationStatus.GROUNDED
+
+
+async def test_review_uses_only_the_approved_plan_for_the_current_turn(store):
+    def log(payload):
+        store.append(payload, session_id="S", actor=Actor.USER)
+
+    def evidence():
+        return Evidence.from_events(store.read("S"))
+
+    log(ev.TurnRequested(question="old", plan_id="old"))
+    log(ev.PlanProposed(plan_id="old", steps=["Query gnomAD variants"]))
+    assert not evidence().plan
+    log(ev.PlanAbandoned(plan_id="old", reason="declined"))
+    assert not evidence().plan
+    log(ev.TurnRequested(question="new", plan_id="new"))
+    log(ev.PlanProposed(plan_id="new", steps=["Calculate mean"]))
+    log(ev.PlanApproved(plan_id="new"))
+    log(ev.UserMessage(message=Message.user("new")))
+    log(ev.PlanStepDone(plan_id="new", step_index=0))
+    log(ev.TurnFinished(turn_id="turn", outcome="interrupted"))
+    log(ev.TurnResumed(turn_id="turn"))
+    current = evidence()
+    assert [(step.text, step.done) for step in current.plan] == [("Calculate mean", True)]
+    claim = ClaimInput(1, "All steps completed.", ClaimKind.PLAN)
+    result = await review(
+        store,
+        session_id="S",
+        target_event_id="A",
+        claims=[claim],
+        evidence=current,
+        checks=deterministic_checks(),
+    )
+    assert not result.findings
+    log(ev.TurnRequested(question="next"))
+    assert not evidence().plan

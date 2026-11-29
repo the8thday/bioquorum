@@ -103,7 +103,9 @@ async def test_model_client_forwards_thinking_only_for_supported_worker(tmp_path
     )
     store = EventStore(Database.memory())
     client = ModelClient(
-        Router(cfg), store, factory=lambda _route: RecordingModel()  # type: ignore[arg-type]
+        Router(cfg),
+        store,
+        factory=lambda _route: RecordingModel(),  # type: ignore[arg-type]
     ).with_reasoning("high")
 
     await client.complete(
@@ -120,11 +122,7 @@ async def test_model_client_forwards_thinking_only_for_supported_worker(tmp_path
     )
     assert seen_settings == [{"thinking": "high"}, None]
 
-    started = [
-        e.parsed()
-        for e in store.history("s1")
-        if e.type == ev.ModelCallStarted.event_type
-    ]
+    started = [e.parsed() for e in store.history("s1") if e.type == ev.ModelCallStarted.event_type]
     assert [s.reasoning_effort for s in started if isinstance(s, ev.ModelCallStarted)] == [
         "high",
         None,
@@ -176,7 +174,11 @@ reviewer = "openai:gpt-6.2-sol"
                     return (
                         Message(
                             role=MessageRole.ASSISTANT,
-                            parts=[ToolCallPart(call_id="tc1", name="ext_lookup", args={"query": "IL11"})],
+                            parts=[
+                                ToolCallPart(
+                                    call_id="tc1", name="ext_lookup", args={"query": "IL11"}
+                                )
+                            ],
                         ),
                         usage,
                     )

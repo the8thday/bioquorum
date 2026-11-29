@@ -59,7 +59,13 @@ def verify(manifest: dict) -> None:
         verify_file(inside(path), sha)
     for run in manifest["runs"]:
         referenced(manifest, run["code_path"])
+    runs = {run["run_id"]: run for run in manifest["runs"]}
     for rec in manifest["run_records"]:
+        expected_lock = runs[rec["run_id"]]["env_lock_hash"]
+        if (path := rec.get("lock_path")) and (
+            not expected_lock or manifest["files"].get(path) != expected_lock
+        ):
+            raise ValueError("An environment snapshot differs from the recorded run")
         for sha in (*rec["inputs"].values(), *rec.get("written_files", {}).values()):
             if manifest["files"].get("objects/" + sha) != sha:
                 raise ValueError("A recorded file is missing from the manifest")
@@ -165,7 +171,7 @@ def open_kernel(language, work, socket_dir, manifest):
         manager.shutdown_kernel(now=True)
 
 
-def rerun(manifest: dict) -> list[dict]:
+def rerun(manifest: dict, run_id_filter: str | None = None) -> list[dict]:
     if manifest["project"]["classification"] != "public":
         raise ValueError(
             "This standalone runner only executes public bundles; keep sensitive data in an isolated BioQuorum project"
@@ -173,7 +179,11 @@ def rerun(manifest: dict) -> list[dict]:
     runs = {run["run_id"]: run for run in manifest["runs"]}
     results = []
     records = {entry["run_id"]: entry for entry in manifest["run_records"]}
+    if run_id_filter is not None and run_id_filter not in records:
+        raise ValueError("Unknown recorded run")
     for record in manifest["run_records"]:
+        if run_id_filter is not None and record["run_id"] != run_id_filter:
+            continue
         run_id = record["run_id"]
         run = runs[run_id]
         with TemporaryDirectory(prefix="bq-portable-") as temp:
@@ -185,7 +195,7 @@ def rerun(manifest: dict) -> list[dict]:
             with ExitStack() as stack:
                 kernels = {}
                 parts = []
-                fingerprint = None
+                environment_matches = []
                 socket_root = Path(
                     stack.enter_context(
                         TemporaryDirectory(
@@ -206,6 +216,9 @@ def rerun(manifest: dict) -> list[dict]:
                             )
                         )
                     client, fingerprint = kernels[group]
+                    environment_matches.append(
+                        bool(meta["environment"] and meta["environment"] == fingerprint)
+                    )
                     code = referenced(manifest, cell["code_path"]).read_text(encoding="utf-8")
                     parts = get_outputs(client, client.execute(code))
                     for name, sha in meta.get("written_files", {}).items():
@@ -242,9 +255,11 @@ def rerun(manifest: dict) -> list[dict]:
             {
                 "run_id": run_id,
                 "outputs_matched": matched,
-                "environment_matched": bool(
-                    record["environment"] and record["environment"] == fingerprint
+                "environment_matched": all(environment_matches),
+                "lock_kind": record.get(
+                    "lock_kind", "pixi" if manifest.get("pixi_lock_path") else None
                 ),
+                "lock_path": record.get("lock_path", manifest.get("pixi_lock_path")),
                 "values": values,
             }
         )
@@ -254,6 +269,7 @@ def rerun(manifest: dict) -> list[dict]:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Verify or rerun a portable BioQuorum record.")
     parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--run", help="Replay one run and its recorded dependencies")
     args = parser.parse_args()
     try:
         manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
@@ -263,7 +279,7 @@ def main() -> None:
         elif not manifest["run_records"]:
             parser.exit(1, "No computational runs are included. Use --verify-only.\n")
         else:
-            results = rerun(manifest)
+            results = rerun(manifest, args.run)
             print(json.dumps(results, indent=2))
             if not results or not all(r["outputs_matched"] for r in results):
                 raise SystemExit(1)

@@ -76,6 +76,7 @@ function VerificationResult({entry}: {entry: Verification}) {
 }
 
 type AnswerProps = Actions & {
+  archived?: boolean;
   onlineReviewAvailable?: boolean;
   discuss?: (ref: TurnRef) => void;
   openTable?: (item: AnswerTable) => void;
@@ -96,10 +97,10 @@ function problemLabel(text: string) {
   return null;
 }
 
-function ClaimRow({addReference, parts, claim, sharedStatus, answer, example, verification, onEvidence, onVerify, resolveArtifact}:
+function ClaimRow({archived, addReference, parts, claim, sharedStatus, answer, example, verification, onEvidence, onVerify, resolveArtifact}:
   Omit<AnswerProps, "onReview"> & {parts: Segment[]; claim?: Claim; sharedStatus?: boolean}) {
   const status = claim?.status ?? "unverified";
-  const canVerify = claim?.has_calculation && !answer.inherited && !example &&
+  const canVerify = !archived && claim?.has_calculation && !answer.inherited && !example &&
     ["reviewed", "reproduced", "replicated"].includes(status);
   return <div className={"claim " + status} data-claim-id={claim?.id}>
     <p data-ref-kind="answer" data-ref-id={answer.id}>{parts.map(({ref, text, problem}, i) => ref
@@ -210,7 +211,7 @@ export function AnswerCard(props: AnswerProps) {
       {notes.map(({index, values}) => <p key={index}>Paragraph {index + 1} · {values.join(", ")}</p>)}</details>}
     {additional.length > 0 && <details className="claims"><summary>Review by claim</summary>
       {additional.map(c => <ClaimRow key={c.id} {...props} parts={c.segments} claim={c}/>)}</details>}
-    {!answer.inherited && !props.example && <div className="actions">
+    {!props.archived && !answer.inherited && !props.example && <div className="actions">
       <button className="quiet" onClick={() => props.onReview(answer.id, !!props.onlineReviewAvailable && onlineReview)}>Run review</button>
       {props.onlineReviewAvailable && <label className="checkbox"><input type="checkbox" checked={onlineReview}
         onChange={e=>setOnlineReview(e.target.checked)}/> Check recorded PMIDs and DOIs online</label>}

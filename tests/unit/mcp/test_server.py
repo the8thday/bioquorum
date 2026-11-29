@@ -90,3 +90,26 @@ async def test_build_server_with_plain_callable():
     async with Client(build_server(defs, call)) as c:
         r = await c.call_tool("t", {"x": 1})
     assert text(r) == "t:1"
+
+
+async def test_connected_client_can_list_and_call_newly_enabled_kernel():
+    definitions = [
+        {
+            "name": "prepare",
+            "description": "Prepare environment",
+            "input_schema": {"type": "object"},
+        }
+    ]
+
+    async def call(name, _args):
+        if name == "prepare":
+            definitions.append(
+                {"name": "r_execute", "description": "R kernel", "input_schema": {"type": "object"}}
+            )
+        return OutResult(items=[name])
+
+    async with Client(build_server(lambda: definitions, call)) as client:
+        assert [t.name for t in (await client.list_tools()).tools] == ["prepare"]
+        await client.call_tool("prepare", {})
+        assert "r_execute" in {t.name for t in (await client.list_tools()).tools}
+        assert not (await client.call_tool("r_execute", {})).is_error

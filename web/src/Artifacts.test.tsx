@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Artifacts, type Product } from "./Artifacts";
+import { answerArtifact, Artifacts, type Product } from "./Artifacts";
 import { ResultViewer } from "./ResultViewer";
 
 describe("Artifacts panel", () => {
@@ -25,4 +25,17 @@ describe("Artifacts panel", () => {
     );
     expect(html).toContain("figure · v1 · recorded · Turn 2");
   });
+});
+
+
+it("resolves result links at answer time and never guesses between same-name files", () => {
+  const product = (id:string,name:string,seq:number):Product => ({
+    id,name,seq,version:seq,turn:"t"+seq,kind:"table",status:"observed",preview:"table",
+  });
+  const rows = [product("old","a/counts.csv",1),product("other","b/counts.csv",2),
+    product("new","a/counts.csv",4)];
+  expect(answerArtifact(rows,3,"sandbox:/mnt/data/a/counts.csv")?.id).toBe("old");
+  expect(answerArtifact(rows,5,"/a/counts.csv")?.id).toBe("new");
+  expect(answerArtifact(rows,3,"/counts.csv")).toBeUndefined();
+  expect(answerArtifact(rows,0,"/a/counts.csv")).toBeUndefined();
 });

@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from bioquorum.core.refs import NamedValue
 
+EnvironmentLockKind = Literal["pixi", "uv", "unknown"]
+
 
 class Tolerance(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")

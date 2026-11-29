@@ -93,3 +93,26 @@ async def test_proxy_relays_data_after_approved_dial(monkeypatch):
         finally:
             writer.close()
             await writer.wait_closed()
+
+
+@pytest.mark.anyio
+async def test_tunnel_idle_deadline_uses_both_directions(monkeypatch):
+    from unittest.mock import MagicMock
+
+    monkeypatch.setattr(egress, "IDLE_SECONDS", 0.15)
+    upload, download = asyncio.StreamReader(), asyncio.StreamReader()
+    client, remote = MagicMock(spec=asyncio.StreamWriter), MagicMock(spec=asyncio.StreamWriter)
+    upload.feed_data(b"CONNECT api.example.com:443 HTTP/1.1\r\n\r\nquery")
+
+    async def dial(*args):
+        return download, remote
+
+    monkeypatch.setattr(egress, "_dial", dial)
+    task = asyncio.create_task(egress._request(upload, client, EgressPolicy(["api.example.com"])))
+    for _ in range(7):
+        download.feed_data(b"reply")
+        await asyncio.sleep(0.035)
+    assert not task.done()
+    # With both sides then silent the idle deadline must still close the tunnel.
+    await asyncio.wait_for(task, 1)
+    assert sum(call.args == (b"reply",) for call in client.write.call_args_list) == 7

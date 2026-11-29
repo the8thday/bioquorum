@@ -14,6 +14,7 @@ from bioquorum.core.bundle import (
     ManifestRun,
     _Model,
 )
+from bioquorum.core.verification import EnvironmentLockKind
 
 
 class PortableRun(_Model):
@@ -26,6 +27,8 @@ class PortableRun(_Model):
     written_files: dict[str, str] = Field(default_factory=dict)
     kernel_group: str | None = None
     preceding_runs: list[str] = Field(default_factory=list)
+    lock_kind: EnvironmentLockKind | None = None
+    lock_path: str | None = None
 
 
 class ManifestV1(_Model):
@@ -41,3 +44,4 @@ class ManifestV1(_Model):
     run_records: list[PortableRun] = Field(default_factory=list)
     claim_bindings_path: str = "review/claims.json"
     pixi_lock_path: str | None = None
+    requirements_lock_path: str | None = None

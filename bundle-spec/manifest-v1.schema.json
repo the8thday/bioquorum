@@ -379,6 +379,35 @@
           },
           "title": "Preceding Runs",
           "type": "array"
+        },
+        "lock_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "pixi",
+                "uv",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lock Kind"
+        },
+        "lock_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lock Path"
         }
       },
       "required": [
@@ -479,6 +508,18 @@
       ],
       "default": null,
       "title": "Pixi Lock Path"
+    },
+    "requirements_lock_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Requirements Lock Path"
     }
   },
   "required": [

@@ -8,6 +8,8 @@ from contextlib import suppress
 
 from bioquorum.policy.egress import EgressPolicy
 
+IDLE_SECONDS = 90.0
+
 _REPLY = {
     200: b"Connection established",
     400: b"Bad request",
@@ -39,14 +41,14 @@ async def _dial(policy: EgressPolicy, host: str, port: int):
     raise OSError("No permitted address could be reached")
 
 
-async def _relay(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-    while True:
-        async with asyncio.timeout(90):
-            payload = await reader.read(65536)
-            if not payload:
-                break
-            writer.write(payload)
-            await writer.drain()
+async def _relay(
+    reader: asyncio.StreamReader, writer: asyncio.StreamWriter, deadline: asyncio.Timeout
+) -> None:
+    loop = asyncio.get_running_loop()
+    while payload := await reader.read(65536):
+        deadline.reschedule(loop.time() + IDLE_SECONDS)
+        writer.write(payload)
+        await writer.drain()
     if writer.can_write_eof():
         writer.write_eof()
 
@@ -76,9 +78,9 @@ async def _request(
             await _status(writer, 502)
             return
         await _status(writer, 200)
-        async with asyncio.TaskGroup() as relay:
-            relay.create_task(_relay(reader, upstream))
-            relay.create_task(_relay(source, writer))
+        async with asyncio.timeout(IDLE_SECONDS) as deadline, asyncio.TaskGroup() as relay:
+            relay.create_task(_relay(reader, upstream, deadline))
+            relay.create_task(_relay(source, writer, deadline))
     except* (OSError, TimeoutError):
         pass
     finally:

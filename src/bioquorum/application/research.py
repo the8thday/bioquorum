@@ -25,6 +25,7 @@ from bioquorum.core import events as ev
 from bioquorum.core.enums import Actor, Classification, PermissionClass, PermissionScope
 from bioquorum.core.messages import fence_untrusted
 from bioquorum.core.refs import DataRef
+from bioquorum.core.verification import EnvironmentLockKind
 from bioquorum.mcp.client import ServerConfig
 from bioquorum.models import CassetteMode, ModelCassette, ModelClient, Router
 from bioquorum.policy.permissions import PermissionPolicy
@@ -37,6 +38,7 @@ from bioquorum.skills.loader import DOMAIN_SKILLS, EVIDENCE_SKILLS
 from bioquorum.storage.events import EventStore
 from bioquorum.tools import ToolContext, ToolRegistry, default_registry
 from bioquorum.tools.builtin.citation import DOI_HOST, PUBMED_HOST
+from bioquorum.tools.builtin.kernel import R_EXECUTE
 from bioquorum.tools.coverage import COVERAGE
 from bioquorum.tools.coverage import TARGET as COVERAGE_TARGET
 from bioquorum.tools.external import register_external
@@ -234,6 +236,28 @@ def literature_request(question: str) -> LiteratureQuestion | None:
         raise ValueError("Enter a literature question of 1 to 1200 characters") from None
 
 
+def refresh_kernel_tools(
+    ws: wsp.Workspace, ctx: ToolContext, registry: ToolRegistry, policy: PermissionPolicy
+) -> None:
+    """Keep the active registry and default R grant in sync with provisioning."""
+    original_refresh = ctx.on_environment_changed
+    if original_refresh is None:
+        return
+
+    async def refresh_tools() -> None:
+        await original_refresh()
+        ready = package_inventory(ws.root, use_pixi=bool(ws.config.get("kernel", {}).get("pixi")))
+        if not ready["r_available"]:
+            registry.discard(R_EXECUTE.name)
+        elif R_EXECUTE.name not in registry:
+            registry.register(R_EXECUTE)
+            policy.grant(
+                PermissionClass.EXECUTE, "r", PermissionScope.PROJECT, project_id=ws.project_id
+            )
+
+    ctx.on_environment_changed = refresh_tools
+
+
 async def execute(
     ws: wsp.Workspace,
     store: EventStore,
@@ -249,6 +273,7 @@ async def execute(
     plan: ev.PlanProposed | None = None,
     kernel_factory: KernelFactory | None = None,
     env_lock_hash: str | None = None,
+    env_lock_kind: EnvironmentLockKind | None = None,
     session_kernels: SessionKernels | None = None,
     resume_events: list[ev.Event] | None = None,
     registry_factory: Callable[[], ToolRegistry] = default_registry,
@@ -437,21 +462,42 @@ async def execute(
             sid,
             policy,
             **(
-                {"kernel_factory": kernel_factory, "env_lock_hash": env_lock_hash}
+                {
+                    "kernel_factory": kernel_factory,
+                    "env_lock_hash": env_lock_hash,
+                    "env_lock_kind": env_lock_kind,
+                }
                 if kernel_factory
                 else {}
             ),
         )
 
         if session_kernels is not None:
-            configuration = (
-                ws.kernel_sandbox(),
-                ctx.env_lock_hash,
-                ws.config.get("kernel", {}),
-                ws.classification,
-                ws.outbound_proxy(),
-            )
-            ctx.kernels = await session_kernels.acquire(sid, configuration, ctx.require_kernels())
+
+            def configuration():
+                return (
+                    ws.kernel_sandbox(),
+                    ctx.env_lock_hash,
+                    ctx.env_lock_kind,
+                    ws.config.get("kernel", {}),
+                    ws.classification,
+                    ws.outbound_proxy(),
+                )
+
+            ctx.kernels = await session_kernels.acquire(sid, configuration(), ctx.require_kernels())
+            refresh_factory = ctx.on_environment_changed
+            if refresh_factory is not None:
+
+                async def refresh_cached_factory() -> None:
+                    await refresh_factory()
+                    # The factory just closed the old kernels. Retain this refreshed
+                    # manager so the following turn preserves its new interpreter state.
+                    await session_kernels.acquire(sid, configuration(), ctx.require_kernels())
+
+                ctx.on_environment_changed = refresh_cached_factory
+
+        if registry_factory is default_registry:
+            refresh_kernel_tools(ws, ctx, registry, policy)
 
         async def first_event(asked: ev.Event) -> None:
             recorded = {e.type for e in (resume_events or ())}

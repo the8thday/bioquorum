@@ -69,6 +69,8 @@ export interface Turn {
   id?:string;
   resume_checks?: Record<string,string>;
   selections?:TurnRef[];
+  references?:TurnRef[];
+  attachments?:string[];
   worker_model?: string | null;
   reasoning_effort?: ReasoningEffort | null;
   permission_mode?: PermissionMode | null;
@@ -89,6 +91,7 @@ export interface Snapshot {
   has_earlier?:boolean;first_seq?:number;
   plan_draft?: {question:string;model:string;steps:string[]}|null;
   disconnected?: string[];
+  project_seq?: number;
   last_seq: number;
   questions: {id?:string; seq: number; text: string}[];
   turns: (Turn & {seq: number; id: string})[];

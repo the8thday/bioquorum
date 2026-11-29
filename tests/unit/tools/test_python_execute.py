@@ -321,3 +321,129 @@ async def test_declared_output_needs_new_bytes_or_updated_file(ctx, store, kerne
     assert part.is_error
     assert not any(e.type == "run_finished" for e in store.read("S"))
     assert not recorded_writes(store.read("S"))
+
+
+async def test_fork_can_declare_only_downloads_recorded_before_fork(ctx, store):
+    from dataclasses import replace
+
+    folder = ctx.workdir / "downloads"
+    folder.mkdir()
+    for seq, name in enumerate(("old.csv", "later.csv")):
+        path = folder / name
+        path.write_text("abc")
+        rel = "downloads/" + name
+        store.append(
+            ev.ToolCallFinished(
+                call_id=name,
+                tool="download_file",
+                result=ToolResultPart(
+                    call_id=name,
+                    content=[
+                        DataRefPart(
+                            ref=ctx.cas.put_file(path), summary=rel + ", downloaded from example"
+                        )
+                    ],
+                ),
+            ),
+            session_id="S",
+            actor=Actor.TOOL,
+        )
+        if seq == 0:
+            store.append(
+                ev.SessionForked(
+                    project_id="P", parent_session_id="S", forked_at_seq=0, title="Fork"
+                ),
+                session_id="F",
+                actor=Actor.USER,
+            )
+    fork = replace(ctx, session_id="F")
+    assert not (
+        await invoke(SPEC, {"code": "pass", "input_files": ["downloads/old.csv"]}, fork)
+    ).is_error
+    assert (
+        await invoke(SPEC, {"code": "pass", "input_files": ["downloads/later.csv"]}, fork)
+    ).is_error
+
+
+async def test_sensitive_code_is_refused_before_kernel_or_run_event(ctx, store, kernel):
+    from bioquorum.policy.secrets import register_secret
+
+    marker = "inert-test-code-marker"
+    register_secret(marker)
+    result = await invoke(SPEC, {"code": f"print('{marker}')"}, ctx)
+    assert result.is_error and not kernel.executed
+    assert not run_events(store)
+    assert all(marker not in e.model_dump_json() for e in store.read("S"))
+
+
+@pytest.mark.parametrize("failure", [False, True])
+async def test_sensitive_output_and_traceback_cannot_become_evidence(ctx, store, kernel, failure):
+    from bioquorum.policy.secrets import register_secret
+
+    marker = "inert-test-output-marker"
+    register_secret(marker)
+    kernel.queue(
+        Script(
+            outputs=[
+                KernelOutput(stream=OutputStream.STDOUT, text=marker),
+                value_output("reading", marker),
+            ],
+            error=KernelError(ename="Error", evalue=marker, traceback=[marker])
+            if failure
+            else None,
+        )
+    )
+    result = await invoke(SPEC, {"code": "read_sample()"}, ctx)
+    assert result.is_error
+    assert marker not in result.text()
+    assert run_events(store)[-1].type == "run_failed"
+    assert all(marker not in e.model_dump_json() for e in store.read("S"))
+    assert all(
+        marker.encode() not in p.read_bytes() for p in ctx.cas.root.rglob("*") if p.is_file()
+    )
+
+
+async def test_split_stdout_checked_before_any_fragment_is_saved(ctx, store, kernel):
+    from bioquorum.policy.secrets import register_secret
+
+    first, second = "test-private-first-", "and-test-private-last"
+    register_secret(first + second)
+    kernel.queue(
+        Script(
+            outputs=[
+                KernelOutput(stream=OutputStream.STDOUT, text=part) for part in (first, second)
+            ]
+        )
+    )
+    result = await invoke(SPEC, {"code": "read_sample()"}, ctx)
+    assert result.is_error
+    assert [event.type for event in run_events(store)] == ["run_started", "run_failed"]
+    assert all(first not in e.model_dump_json() for e in store.read("S"))
+
+
+async def test_kernel_exception_detail_redacted_before_event(ctx, store, kernel):
+    from bioquorum.policy.secrets import register_secret
+
+    marker = "inert-test-trace-only"
+    register_secret(marker)
+    kernel.queue(
+        Script(
+            outputs=[],
+            error=KernelError(ename="Error", evalue=marker, traceback=["Trace: " + marker]),
+        )
+    )
+    result = await invoke(SPEC, {"code": "read_sample()"}, ctx)
+    assert result.is_error and marker not in result.text()
+    assert "Error" in run_events(store)[-1].payload["error"]
+    assert marker not in run_events(store)[-1].model_dump_json()
+
+
+async def test_unicode_named_value_is_checked_after_json_decoding(ctx, store, kernel):
+    from bioquorum.policy.secrets import register_secret
+
+    marker = "仅测试命名值私密文本"
+    register_secret(marker)
+    kernel.queue(Script(outputs=[value_output("reading", 3, desc=marker)]))
+    result = await invoke(SPEC, {"code": "read_sample()"}, ctx)
+    assert result.is_error
+    assert [event.type for event in run_events(store)] == ["run_started", "run_failed"]

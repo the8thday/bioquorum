@@ -154,7 +154,7 @@ class EventStore:
         with self.db.connect() as conn:
             return [_from_row(r) for r in conn.execute(q)]
 
-    def last_seq(self, session_id: str) -> int:
+    def last_seq(self, session_id: str | None) -> int:
         with self.db.connect() as conn:
             return self._next_seq(conn, session_id) - 1
 

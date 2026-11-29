@@ -1,9 +1,13 @@
 # 下一步（给回来的作者和任何 AI 协作者）
 
-> 更新：2026-11-22（v1.0.0rc1 候选验收）。每次会话结束时更新本文件，让它始终回答"现在做到哪了、下一步干什么"。
+> 更新：2026-11-29（全仓代码审查与修复）。每次会话结束时更新本文件，让它始终回答"现在做到哪了、下一步干什么"。
 > 接手的 AI（Claude Code、ChatGPT / Codex……）先读 `AGENTS.md`，再读 `docs/DESIGN.md`、本文件、`ROADMAP.md`、`docs/ARCHITECTURE.md`、`docs/adr/`。
 
 ## 当前交接
+
+2026-11-29，已按原编号修复基线 `00537da` 上的 10 项 P1 和 12 项 P2。[逐项对照及复验结果](docs/release/code-review-2026-11-29.md)覆盖证据绑定、材料更正、归档和权限、运行记录与研究包、项目装包和工作台。uv 的独立复算已在本机真实 Jupyter 验证。只有符合 pixi 锁、真实 kernel 环境、隔离及结果要求的计算才能获得复现认证。[ADR-055](docs/adr/055-environment-and-sensitive-records.md)
+
+本机默认后端 724 项、离线集成 18 项、前端单测 31 项、真实 Chrome 端到端 16 组均通过。9 条分层契约、类型和格式检查通过。Linux 专属的 10 个隔离用例仍需在可用的 bubblewrap 环境复验。安装器的依赖求解与失败分支用替身验证，未向公共仓库下载软件包或调用付费模型。旧事件和此前交付的副本保留原内容。常规 `uv run` 会根据更新后的依赖声明自动同步，本次使用 `UV_NO_SYNC=1` 和已有依赖运行检查。
 
 2026-11-26，完成受控项目隔离环境装包工具 `install_packages`（[ADR-054](docs/adr/054-isolated-package-install.md)）：
 - 新增 `tools/builtin/packages.py` 并注册进 `BUILTIN_TOOLS`：`permission=NETWORK`、`classification_floor=PUBLIC`、`output_trust=UNTRUSTED`，严格白名单校验包名（拒绝 URL、路径与参数注入）。

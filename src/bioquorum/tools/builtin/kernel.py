@@ -41,7 +41,8 @@ def _file_inputs(args: ExecuteArgs, ctx: ToolContext) -> tuple[list[DataRef], li
         return [], []
     staged = {}
     markers = {DOWNLOAD_FILE.name: ", downloaded from ", SOURCE_STAGE_NAME: SOURCE_MARKER}
-    for event in ctx.store.read(ctx.session_id):
+    history = ctx.store.history(ctx.session_id)
+    for event in history:
         if event.type != ev.ToolCallFinished.event_type:
             continue
         payload = event.parsed()
@@ -57,7 +58,7 @@ def _file_inputs(args: ExecuteArgs, ctx: ToolContext) -> tuple[list[DataRef], li
                         staged[path] = part.ref
     uploaded = {
         p.path: p.ref
-        for e in ctx.store.history(ctx.session_id)
+        for e in history
         if e.type == ev.FileRegistered.event_type and isinstance(p := e.parsed(), ev.FileRegistered)
     }
     root = ctx.workdir.resolve()

@@ -3,7 +3,7 @@
 - [Manifest v0](manifest-v0.schema.json) is the pre-export record schema.
 - [Manifest v1](manifest-v1.schema.json) is the portable archive schema. It keeps
   v0 fields and adds per-run input paths, prior cell IDs, stdout hashes,
-  environment fingerprints, and the locations of claim bindings and the pixi lock.
+  environment fingerprints, claim binding locations and optional environment snapshots.
 
 All filenames in the manifest are archive-relative. Objects are addressed as
 `objects/<sha256>`. A replay restores declared inputs into a fresh directory,
@@ -26,3 +26,13 @@ group, executes the preceding Python and R cells in dependency order, and checks
 each declared handoff before the consumer reads it. Declared output files are
 included as content-addressed objects. Archives with R cells include the R value
 helper and the R inventory command.
+
+Per-run `lock_kind` identifies a pixi lock, a uv requirements snapshot, or an
+unknown source. When available, `lock_path` points to the file matching the
+run's recorded digest. Older run records omit these fields. A uniform pixi
+archive can launch its pinned environment with `sh rerun.sh`. For a uv archive,
+use a prepared interpreter with `PYTHON=/path/to/python sh rerun.sh`. The
+version list is in `requirements_lock_path`. For a mixed archive, select a run
+and its dependencies with `sh rerun.sh --run ID`. Missing historical snapshots
+appear in `review/limitations.json`. Output comparison and kernel inventory
+comparison are reported independently for each target.

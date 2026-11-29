@@ -20,6 +20,10 @@ class ToolRegistry:
         self._specs[spec.name] = spec
         return spec
 
+    def discard(self, name: str) -> None:
+        """Withdraw a tool whose runtime is no longer available."""
+        self._specs.pop(name, None)
+
     def get(self, name: str) -> ToolSpec:
         try:
             return self._specs[name]

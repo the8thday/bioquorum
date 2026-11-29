@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from bioquorum.agent.budget import Budget
 from bioquorum.application import research, workspace
-from bioquorum.application.environment import project_environment
+from bioquorum.application.environment import project_environment, selected_lock_kind
 from bioquorum.core import events as ev
 from bioquorum.core.enums import Actor, ModelRole, PermissionClass, PermissionScope
 from bioquorum.core.hashing import code_hash, sha256_file
@@ -24,6 +24,7 @@ from bioquorum.core.status import StatusTrigger, VerificationStatus, transition
 from bioquorum.core.verification import Tolerance, VerificationOutcome, compare_values
 from bioquorum.policy.permissions import PermissionPolicy
 from bioquorum.policy.secrets import redact
+from bioquorum.provenance.bundle_credentials import check_bundle_credentials
 from bioquorum.review.evidence import Evidence
 from bioquorum.runtime.manager import KernelManager, jupyter_factory
 from bioquorum.runtime.r_environment import r_spec_path
@@ -31,6 +32,8 @@ from bioquorum.runtime.sandbox import SandboxSpec, bwrap_available
 from bioquorum.tools import ToolContext, ToolRegistry
 from bioquorum.tools.builtin.files import LIST_FILES, READ_FILE
 from bioquorum.tools.builtin.kernel import PYTHON_EXECUTE, R_EXECUTE
+from bioquorum.tools.builtin.packages import environment_lock, project_env_lock
+from bioquorum.tools.bundle import SessionBundle
 from bioquorum.tools.invoke import invoke
 from bioquorum.tools.replay import dependency_chain, external_inputs, recorded_writes, replay_spec
 
@@ -164,7 +167,13 @@ def _equivalent(original: ev.RunFinished, replay: ev.RunFinished) -> bool:
 
 
 async def rerun(controls: ResearchControls, sid: str, claim_id: str) -> dict:
+    async with environment_lock(controls.ws.root).read_lock():
+        return await _rerun(controls, sid, claim_id)
+
+
+async def _rerun(controls: ResearchControls, sid: str, claim_id: str) -> dict:
     controls.ensure_idle()
+    controls.require_active_session(sid)
     study = _study(controls, sid, claim_id)
     if study.status not in (
         VerificationStatus.REVIEWED,
@@ -187,6 +196,8 @@ async def rerun(controls: ResearchControls, sid: str, claim_id: str) -> dict:
         python, lock = project_environment(
             ws.root, use_pixi=bool(ws.config.get("kernel", {}).get("pixi"))
         )
+        kind = selected_lock_kind(ws.root, python, lock)
+        legacy_pixi = kind == "pixi" and project_env_lock(ws.root) != lock
         policy = PermissionPolicy()
         policy.grant(
             PermissionClass.EXECUTE, "recorded-calculation", PermissionScope.SESSION, session_id=sid
@@ -234,6 +245,7 @@ async def rerun(controls: ResearchControls, sid: str, claim_id: str) -> dict:
                         kernels=manager,
                         workdir=root,
                         env_lock_hash=lock,
+                        env_lock_kind=kind,
                         verification_run=True,
                         actor=Actor.USER,
                     )
@@ -269,9 +281,19 @@ async def rerun(controls: ResearchControls, sid: str, claim_id: str) -> dict:
                     if all(_equivalent(before, after) for _, before, _, after in pairs)
                     else "different"
                 )
-                row["environment"] = "pixi-lock-and-inventory" if lock else "local-inventory"
-                row["certifiable"] = bool(
-                    lock and all(after.isolation == "bwrap" for _, _, after, _ in pairs)
+                row["environment"] = {
+                    "pixi": "pixi-lock-and-inventory",
+                    "uv": "uv-requirements-and-inventory",
+                }.get(kind or "", "local-inventory")
+                row["certifiable"] = kind == "pixi" and all(
+                    (
+                        before.env_lock_kind == "pixi"
+                        or (before.env_lock_kind is None and legacy_pixi)
+                    )
+                    and before.env_lock_hash == after.env_lock_hash == lock
+                    and after.env_lock_kind == "pixi"
+                    and after.isolation == "bwrap"
+                    for before, _, after, _ in pairs
                 )
             except (ValueError, LookupError, OSError) as exc:
                 row["reason"] = redact(str(exc))[:500]
@@ -368,7 +390,15 @@ def replication_quote(controls: ResearchControls, sid: str, claim_id: str) -> di
 async def replicate(
     controls: ResearchControls, sid: str, claim_id: str, request: BlindRequest
 ) -> dict:
+    async with environment_lock(controls.ws.root).read_lock():
+        return await _replicate(controls, sid, claim_id, request)
+
+
+async def _replicate(
+    controls: ResearchControls, sid: str, claim_id: str, request: BlindRequest
+) -> dict:
     controls.ensure_idle()
+    controls.require_active_session(sid)
     quote = replication_quote(controls, sid, claim_id)
     study = _study(controls, sid, claim_id)
     if not quote["isolated_execution_available"]:
@@ -388,6 +418,8 @@ async def replicate(
     python, lock = project_environment(
         ws.root, use_pixi=bool(ws.config.get("kernel", {}).get("pixi"))
     )
+    kind = selected_lock_kind(ws.root, python, lock)
+    legacy_pixi = kind == "pixi" and project_env_lock(ws.root) != lock
     operation = new_id()
     blind_sid = workspace.start_session(
         ws, controls.store, f"Independent calculation {operation[-6:]}"
@@ -408,6 +440,7 @@ async def replicate(
         actor=Actor.USER,
     )
     comparisons = []
+    certified = False
     outcome: VerificationOutcome = "inconclusive"
     note = ""
     try:
@@ -457,7 +490,7 @@ async def replicate(
                 data_dirs=[],
                 config={
                     "agent": {"binding": False},
-                    "kernel": {"pixi": python is not None},
+                    "kernel": {"pixi": kind == "pixi"},
                 },
             )
             await research.execute(
@@ -482,6 +515,7 @@ async def replicate(
                     python_executable=python,
                 ),
                 env_lock_hash=lock,
+                env_lock_kind=kind,
                 registry_factory=lambda: ToolRegistry(
                     [
                         PYTHON_EXECUTE,
@@ -495,6 +529,8 @@ async def replicate(
             produced: dict[str, NamedValue] = {}
             blind_history = controls.store.read(blind_sid)
             declarations = Evidence.from_events(blind_history).values
+            certified_targets: set[str] = set()
+            original_envs = {start.language: start.environment for start, _ in study.runs}
             for start, end in _runs(blind_history).values():
                 if start.synthetic or start.isolation != "bwrap":
                     continue
@@ -508,6 +544,24 @@ async def replicate(
                         declaration = declarations.get(value.name)
                         if declaration and declaration.run_id == start.run_id:
                             produced[value.name] = value
+                            if kind == "pixi" and all(
+                                cell.env_lock_hash == lock
+                                and cell.env_lock_kind == "pixi"
+                                and not cell.synthetic
+                                and cell.isolation == "bwrap"
+                                and cell.environment
+                                and cell.environment == original_envs.get(cell.language)
+                                for cell in chain
+                            ):
+                                certified_targets.add(value.name)
+            certified = all(
+                start.env_lock_hash == lock
+                and (start.env_lock_kind == "pixi" or (start.env_lock_kind is None and legacy_pixi))
+                and start.isolation == "bwrap"
+                and start.environment
+                and not start.synthetic
+                for start, _ in study.runs
+            ) and certified_targets == {v.name for v in study.targets}
         comparisons = compare_values(study.targets, list(produced.values()), request.tolerance)
         if any(row.matched is False for row in comparisons):
             outcome = "different"
@@ -515,6 +569,8 @@ async def replicate(
             outcome = "matched"
         else:
             note = "Some named results were missing from runs that declared all the inputs."
+        if outcome != "inconclusive" and not certified:
+            note = "Local comparison only. The locked pixi environment and isolated kernel inventories were not verified."
     except Exception as exc:
         note = redact(str(exc))[:500]
     finally:
@@ -526,7 +582,7 @@ async def replicate(
             note=note,
         )
         trigger = None
-        if outcome != "inconclusive":
+        if outcome != "inconclusive" and certified:
             trigger = (
                 StatusTrigger.REPLICATION_MATCHED
                 if outcome == "matched"
@@ -536,23 +592,14 @@ async def replicate(
     return finished.model_dump(mode="json")
 
 
-async def export_bundle(
+def prepare_bundle(
     controls: ResearchControls,
     sid: str,
-    *,
-    program_members: frozenset[str] | None = None,
-    through_seq: int | None = None,
-) -> dict:
+    program_members: frozenset[str] | None,
+    through_seq: int | None,
+) -> SessionBundle:
     from bioquorum.review.binding import find_bindings
-    from bioquorum.tools.bundle import export_spec
 
-    controls.ensure_idle()
-    controls.require_session(sid)
-    ws = controls.ws
-    policy = PermissionPolicy()
-    policy.grant(
-        PermissionClass.WRITE_FS, "research-bundle", PermissionScope.SESSION, session_id=sid
-    )
     history = controls.store.history(sid, members=program_members, to_seq=through_seq)
     evidence = Evidence.from_events(history)
     answer_quotes: list[QuoteRef] = []
@@ -568,6 +615,30 @@ async def export_bundle(
                 for binding in find_bindings(answer.message.text(), prior)
                 if isinstance(binding.ref, QuoteRef)
             )
+    return SessionBundle(
+        controls.ws.name,
+        history,
+        {s.call_id: s.text for s in evidence.sources},
+        answer_quotes,
+        program_members,
+    )
+
+
+async def export_bundle(
+    controls: ResearchControls,
+    sid: str,
+    *,
+    program_members: frozenset[str] | None = None,
+    through_seq: int | None = None,
+) -> dict:
+    controls.ensure_idle()
+    controls.require_active_session(sid)
+    ws = controls.ws
+    policy = PermissionPolicy()
+    policy.grant(
+        PermissionClass.WRITE_FS, "research-bundle", PermissionScope.SESSION, session_id=sid
+    )
+    bundle = prepare_bundle(controls, sid, program_members, through_seq)
     ctx = ToolContext(
         store=controls.store,
         session_id=sid,
@@ -580,17 +651,7 @@ async def export_bundle(
     )
     controls.reviewing = True
     try:
-        result = await invoke(
-            export_spec(
-                ws.name,
-                {s.call_id: s.text for s in evidence.sources},
-                answer_quotes,
-                program_members=program_members,
-                through_seq=through_seq,
-            ),
-            {},
-            ctx,
-        )
+        result = await invoke(bundle.tool(), {}, ctx)
     finally:
         controls.reviewing = False
     if result.is_error:
@@ -609,5 +670,6 @@ def bundle_file(controls: ResearchControls, sid: str, bundle_id: str) -> Path:
             if payload.path == name and Path(name).name == name:
                 path = controls.ws.state_dir / "exports" / name
                 if path.is_file() and not path.is_symlink():
+                    check_bundle_credentials(path)
                     return path
     raise LookupError("Research bundle not found in this session")

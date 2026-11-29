@@ -416,7 +416,7 @@ class ResearchControls:
 
     async def decide_plan(self, sid: str, turn_id: str, *, approve: bool, reason: str = "") -> None:
         self.ensure_idle()
-        pending = self.pending(self.require_session(sid))
+        pending = self.pending(self.require_active_session(sid))
         if pending is None or pending[0].id != turn_id:
             raise ConflictError("That plan is no longer pending")
         turn, plan = pending
@@ -592,9 +592,9 @@ class ResearchControls:
 
     async def review(self, sid: str, answer_id: str, *, online_citations: bool = False) -> None:
         self.ensure_idle()
+        events = self.require_active_session(sid)
         if online_citations and (self.demo or self.ws.classification != Classification.PUBLIC):
             raise ValueError("Online citation review requires a live Public project")
-        events = self.require_session(sid)
         if not any(
             e.id == answer_id
             and isinstance(p := e.parsed(), ev.AssistantMessage)
@@ -624,7 +624,7 @@ class ResearchControls:
         self, sid: str, request_id: str, grant: bool, *, remember: bool = False
     ) -> None:
         """``remember`` grants the same permission and target for the rest of the session."""
-        self.require_session(sid)
+        self.require_active_session(sid)
         live = self.tasks.get(sid)
         future = live.permissions.get(request_id) if live else None
         if future is None or future.done():
@@ -645,7 +645,7 @@ class ResearchControls:
             live.policy.revoke_scope(PermissionScope.SESSION)
 
     async def stop(self, sid: str) -> None:
-        self.require_session(sid)
+        self.require_active_session(sid)
         live = self.tasks.get(sid)
         if live is None or live.stopping:
             raise ConflictError("No running research turn to stop")
