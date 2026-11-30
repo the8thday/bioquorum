@@ -13,7 +13,7 @@ from bioquorum.storage.rebuild import rebuild
 
 class Endpoint:
     def __init__(self):
-        self.remote = "124"
+        self.remote: str | None = "124"
         self.submissions = 0
         self.corrupt = False
         self.state = "completed"
@@ -255,3 +255,256 @@ async def test_probe_rejection_preserves_plan_and_names_missing_prerequisites(pr
         await jobs.operate(controls, job, target(), Missing(), "submit")
     assert "site specific" not in str(exc.value)
     assert jobs.show(controls, job)["state"] == "planned"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "interrupted", ["before_prepare", "after_prepare", "before_start", "after_start"]
+)
+async def test_retry_uses_confirmed_worker_preparation_after_restart(project, interrupted):
+    controls, spec = project
+    dest = target()
+    job = await jobs.plan(controls, spec, dest)
+
+    class PreparingWorker:
+        def __init__(self):
+            self.prepared = False
+            self.runs = 0
+            self.once = True
+
+        async def request(self, action, job_id, fingerprint, payload):
+            identity = dict(job_id=job_id, fingerprint=fingerprint)
+            if self.once and interrupted == "before_" + action:
+                self.once = False
+                raise TimeoutError
+            if action == "probe":
+                return dict(**identity, ready=True, offline=True, prepare_before_dispatch=True)
+            if action == "prepare":
+                assert set(payload["blobs"]) == set(spec.inputs.values())
+                self.prepared = True
+            elif action == "start":
+                assert self.prepared and not self.runs and not payload
+                self.runs += 1
+            else:
+                assert action == "inspect" and not payload
+            if self.once and interrupted == "after_" + action:
+                self.once = False
+                raise TimeoutError
+            if self.runs:
+                return dict(**identity, state="running", remote_id="321")
+            return dict(**identity, state="unknown", preparation="ready")
+
+    endpoint = PreparingWorker()
+    try:
+        await jobs.operate(controls, job, dest, endpoint, "submit")
+    except ValueError:
+        assert interrupted.endswith("prepare")
+    if interrupted.endswith("prepare"):
+        assert jobs.show(controls, job)["state"] == "planned"
+    controls = ResearchControls(controls.ws)
+    await jobs.operate(controls, job, dest, endpoint, "submit")
+    await jobs.operate(controls, job, dest, endpoint, "submit")
+    assert endpoint.runs == 1
+    assert jobs.show(controls, job)["remote_id"] == "321"
+
+
+@pytest.mark.anyio
+async def test_legacy_dispatch_releases_slot_only_after_worker_operator_attestation(project):
+    controls, spec = project
+    dest = target()
+    job = await jobs.plan(controls, spec, dest)
+    other = await jobs.plan(controls, spec, dest)
+    old = Endpoint()
+    await jobs.operate(controls, job, dest, old, "submit")
+    old.state = "unknown"
+    old.remote = None
+    await jobs.operate(controls, job, dest, old, "submit")
+    with pytest.raises(ValueError, match="concurrency"):
+        await jobs.operate(controls, other, dest, old, "submit")
+    assert old.submissions == 1
+
+    class Upgraded:
+        async def request(self, action, job_id, fingerprint, payload):
+            assert action == "inspect" and not payload
+            return dict(
+                job_id=job_id,
+                fingerprint=fingerprint,
+                state="cancelled",
+                preparation="retired_by_operator",
+            )
+
+    saved = await jobs.operate(controls, job, dest, Upgraded(), "submit")
+    assert saved["state"] == "cancelled" and saved["remote_id"] is None
+    assert saved["cancellation_basis"] == "worker_operator_attestation"
+    rebuild(controls.store.db)
+    assert jobs.show(controls, job) == saved
+    await jobs.operate(controls, other, dest, old, "submit")
+    assert old.submissions == 2
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("change_after", ["probe", "prepare"])
+async def test_reclassification_between_worker_steps_stops_outbound_requests(project, change_after):
+    from bioquorum.core import events as ev
+    from bioquorum.core.enums import Actor
+
+    controls, spec = project
+    job = await jobs.plan(controls, spec, target())
+    actions = []
+
+    class ChangingSite:
+        async def request(self, action, job_id, fingerprint, payload):
+            actions.append(action)
+            if action == change_after:
+                controls.store.append(
+                    ev.ProjectSettingsChanged(
+                        project_id=controls.ws.project_id,
+                        prior_revision=None,
+                        patch={"project": {"classification": "internal"}},
+                    ),
+                    actor=Actor.USER,
+                    session_id=None,
+                )
+            identity = dict(job_id=job_id, fingerprint=fingerprint)
+            if action == "probe":
+                return dict(**identity, ready=True, offline=True, prepare_before_dispatch=True)
+            assert action == "prepare"
+            return dict(**identity, state="unknown", preparation="ready")
+
+    with pytest.raises(ValueError):
+        await jobs.operate(controls, job, target(), ChangingSite(), "submit")
+    assert actions == (["probe"] if change_after == "probe" else ["probe", "prepare"])
+    assert jobs.show(controls, job)["state"] == "planned"
+
+
+def test_legacy_compute_event_upgrade_cannot_assign_a_cancellation_basis():
+    from bioquorum.core import events as ev
+
+    assert ev.latest_version("compute_job_updated") == 2
+    old = ev.payload_class("compute_job_updated", 1).model_validate(
+        dict(project_id="project", job_id="job", prior_revision="plan", state="unknown")
+    )
+    old_fields = old.model_dump()
+    upgraded = ev.upgrade_payload("compute_job_updated", 1, old_fields)
+    assert "cancellation_basis" not in old_fields
+    assert ev.ComputeJobUpdated.model_validate(upgraded).cancellation_basis is None
+
+
+@pytest.mark.anyio
+async def test_older_typed_compute_payload_checks_project_reservation_before_append(project):
+    from bioquorum.core import events as ev
+    from bioquorum.core.enums import Actor
+
+    controls, _ = project
+    old = ev.payload_class("compute_job_updated", 1).model_validate(
+        dict(
+            project_id=controls.ws.project_id,
+            job_id="missing",
+            prior_revision="missing",
+            state="running",
+        )
+    )
+    with pytest.raises(ValueError, match="Job changed"):
+        controls.store.append(old, actor=Actor.USER, session_id=None)
+
+
+@pytest.mark.anyio
+async def test_cancel_after_unconfirmed_preparation_never_starts_job(project):
+    controls, spec = project
+    dest = target()
+    job = await jobs.plan(controls, spec, dest)
+    actions = []
+
+    class Prepared:
+        cancelled = False
+
+        async def request(self, action, job_id, fingerprint, payload):
+            actions.append(action)
+            identity = dict(job_id=job_id, fingerprint=fingerprint)
+            if action == "probe":
+                return {**identity, "ready": True, "offline": True, "prepare_before_dispatch": True}
+            if action == "prepare":
+                raise TimeoutError("lost prepare receipt")
+            if action == "cancel":
+                self.cancelled = True
+            elif action != "inspect":
+                pytest.fail("A cancellation dispatched the job")
+            if self.cancelled:
+                return {**identity, "state": "cancelled", "preparation": "cancelled"}
+            return {**identity, "state": "unknown", "preparation": "ready"}
+
+    worker = Prepared()
+    with pytest.raises(ValueError, match="preparation unconfirmed"):
+        await jobs.operate(controls, job, dest, worker, "submit")
+    assert jobs.show(controls, job)["state"] == "planned"
+    controls = ResearchControls(controls.ws)
+    result = await jobs.operate(controls, job, dest, worker, "cancel")
+    assert actions == ["probe", "prepare", "inspect", "cancel"]
+    assert (
+        result["state"] == "cancelled" and result["cancellation_basis"] == "worker_before_dispatch"
+    )
+    assert not result["remote_id"] and not result["reserved_microusd"]
+
+
+@pytest.mark.anyio
+async def test_unknown_planned_worker_does_not_receive_cancel_or_claim_cancellation(project):
+    controls, spec = project
+    dest = target()
+    job = await jobs.plan(controls, spec, dest)
+
+    class Legacy:
+        async def request(self, action, job_id, fingerprint, payload):
+            assert action == "inspect"
+            return dict(job_id=job_id, fingerprint=fingerprint, state="unknown")
+
+    with pytest.raises(ValueError, match="confirm"):
+        await jobs.operate(controls, job, dest, Legacy(), "cancel")
+    assert jobs.show(controls, job)["state"] == "planned"
+
+
+@pytest.mark.anyio
+async def test_collected_environment_is_not_rewritten_by_later_inspection(project):
+    controls, spec = project
+    endpoint = Endpoint()
+    dest = target()
+    job = await jobs.plan(controls, spec, dest)
+    await jobs.operate(controls, job, dest, endpoint, "submit")
+    saved = await jobs.operate(controls, job, dest, endpoint, "collect")
+
+    class Changed(Endpoint):
+        async def request(self, action, job_id, fingerprint, payload):
+            reply = await super().request(action, job_id, fingerprint, payload)
+            return {**reply, "hardware": "different-gpu"}
+
+    with pytest.raises(ValueError, match="environment"):
+        await jobs.operate(controls, job, dest, Changed(), "inspect")
+    assert jobs.show(controls, job) == saved
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "unsafe",
+    [{"state": "planned"}, {"state": "cancelled"}, {"state": "unknown", "billed_microusd": 0}],
+)
+async def test_an_unconfirmed_job_keeps_its_reservation_against_invalid_updates(project, unsafe):
+    from bioquorum.core import events as ev
+    from bioquorum.core.enums import Actor
+
+    controls, spec = project
+    dest = ComputeTarget(
+        alias="test", backend="cloud", rate_microusd_s=1, budget_microusd=100, enforced_timeout_s=60
+    )
+    job = await jobs.plan(controls, spec, dest)
+    saved = await jobs.operate(controls, job, dest, Endpoint(), "submit")
+    assert saved["state"] == "unknown" and saved["reserved_microusd"] == spec.timeout_s
+    event = ev.ComputeJobUpdated.model_validate(
+        {
+            "project_id": controls.ws.project_id,
+            "job_id": job,
+            "prior_revision": saved["revision"],
+            **unsafe,
+        }
+    )
+    with pytest.raises(ValueError):
+        controls.store.append(event, actor=Actor.USER, session_id=None)
+    assert jobs.show(controls, job) == saved

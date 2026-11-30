@@ -117,6 +117,10 @@ def _bindings(text: str, evidence: Evidence) -> list[dict]:
     return pieces
 
 
+def _answer_lines(text: str) -> list[str]:
+    return [line for line in text.splitlines() if line.strip()]
+
+
 def _answer(
     event: ev.Event,
     text: str,
@@ -133,7 +137,7 @@ def _answer(
         ({"id": e.id, **e.payload} for e in prefix if e.type == "clarification_requested"), None
     )
     parts = sections(render(text, evidence)) if first_pass else {}
-    lines = text.splitlines()
+    lines = _answer_lines(text)
     return {
         "id": event.id,
         "coverage": evidence.coverage,
@@ -172,7 +176,6 @@ def _answer(
                 "unbound": list(ground_claim(line, evidence).unbound),
             }
             for line in lines
-            if line.strip()
         ],
     }
 
@@ -227,6 +230,7 @@ def snapshot(controls: ResearchControls, sid: str, *, turn_limit: int | None = N
     last_reasoning_effort: str | None = None
     last_permission_mode: ev.PermissionMode | None = None
     pending = controls.pending(local)
+    policy_errors: set[str] = set()
     for e, p in parsed:
         if isinstance(p, ev.ClaimStatusChanged):
             statuses[p.claim_id] = p.to_status.value
@@ -258,9 +262,15 @@ def snapshot(controls: ResearchControls, sid: str, *, turn_limit: int | None = N
                 "permission_mode": p.permission_mode,
             }
         elif isinstance(p, ev.TurnStarted | ev.TurnResumed) and p.turn_id in turns:
-            turns[p.turn_id].update(status="running", error="")
+            policy_errors.clear()
+            turns[p.turn_id].update(status="running", error="", error_code=None)
         elif isinstance(p, ev.TurnFinished) and p.turn_id in turns:
-            turns[p.turn_id].update(status=p.outcome, error=p.error)
+            error_code = None
+            if p.outcome == "failed":
+                error_code = "policy_denied" if p.error in policy_errors else "research_failed"
+            turns[p.turn_id].update(status=p.outcome, error=p.error, error_code=error_code)
+        elif isinstance(p, ev.ErrorOccurred) and p.policy_violation:
+            policy_errors.add(p.error)
         elif isinstance(p, ev.PlanProposed):
             plans[p.plan_id] = {
                 "steps": p.steps,
@@ -477,3 +487,36 @@ def run_details(events: list[ev.Event], run_id: str) -> dict:
         # Older records still display their own inputs even if automatic replay is unavailable.
         pass
     return details
+
+
+def bound_values(controls: ResearchControls, sid: str) -> list[dict]:
+    """Resolve each answer's distinct named results at its original evidence cutoff."""
+    controls.check_session(sid)
+    values = []
+    builder = EvidenceBuilder()
+    for event in controls.store.history(sid):
+        p = event.parsed()
+        if isinstance(p, ev.AssistantMessage) and not p.message.tool_calls():
+            evidence = builder.view(None)
+            seen: set[str] = set()
+            bindings = (
+                binding
+                for line in _answer_lines(p.message.text())
+                for binding in find_bindings(line, evidence)
+            )
+            for binding in bindings:
+                ref = binding.ref
+                if binding.ok and isinstance(ref, ValueRef) and ref.name not in seen:
+                    seen.add(ref.name)
+                    value = evidence.values[ref.name].value
+                    values.append(
+                        dict(
+                            answer_id=event.id,
+                            run_id=ref.run_id,
+                            name=ref.name,
+                            value=value.value,
+                            unit=value.unit,
+                        )
+                    )
+        builder.observe(event, p)
+    return values

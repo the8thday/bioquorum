@@ -181,7 +181,7 @@ class EventStore:
                     validate_comparison(conn, payload, session_id, actor)
                 if isinstance(payload, ev.ComputeJobAttached):
                     validate_attachment(conn, payload, session_id, actor)
-                if isinstance(payload, ev.ComputeJobPlanned | ev.ComputeJobUpdated):
+                if isinstance(payload, ev.ComputeJobPlanned | ev.ComputeJobUpdatedV1):
                     validate_compute_job(conn, payload, session_id, actor)
                 if isinstance(payload, ev.HypothesisRankingRecorded):
                     validate_ranking(conn, payload, session_id, actor)

@@ -77,6 +77,11 @@ def fixture_worker(folder: Path):
     with (folder / "actions.jsonl").open("a") as log:
         log.write(json.dumps(req.action) + "\n")
 
+    if req.action == "start" and not (folder / "dropped-start").exists():
+        # The first start request never reaches the worker's durable state machine.
+        (folder / "dropped-start").touch()
+        raise SystemExit(70)
+
     def command(args, **kwargs):
         if args[:3] == ["systemctl", "--user", "show-environment"]:
             return ""
@@ -100,7 +105,7 @@ def fixture_worker(folder: Path):
         patch.object(worker, "missing_prerequisites", return_value=[]),
     ):
         answer = worker.handle(cfg, req)
-    if req.action == "submit":
+    if req.action == "start":
         # The scheduler already accepted the work and the worker persisted its terminal receipt.
         # Drop the reply between the worker and the caller.
         raise SystemExit(71)
@@ -235,6 +240,10 @@ def rehearse(folder: Path, *, browser=False) -> dict:
     def act(action):
         return json.loads(cli("compute", "run", action, job, "-C", project))
 
+    missing = act("submit")
+    assert missing["state"] == "unknown" and not (worker_dir / "dispatches.jsonl").exists()
+    inspected = act("inspect")
+    assert inspected["state"] == "unknown" and not (worker_dir / "dispatches.jsonl").exists()
     lost = act("submit")
     assert lost["state"] == "unknown"
     reconciled = act("submit")
@@ -249,7 +258,17 @@ def rehearse(folder: Path, *, browser=False) -> dict:
     assert json.loads(cli("compute", "show", job, "-C", project)) == first
     trace = [json.loads(line) for line in (worker_dir / "actions.jsonl").read_text().splitlines()]
     dispatches = (worker_dir / "dispatches.jsonl").read_text().splitlines()
-    assert trace.count("submit") == trace.count("collect") == len(dispatches) == 1
+    assert trace == [
+        "probe",
+        "prepare",
+        "start",
+        "inspect",
+        "inspect",
+        "start",
+        "inspect",
+        "collect",
+    ]
+    assert len(dispatches) == 1
     rows = artifacts.catalog(controls, sid)
     structures = [r for r in rows if r["name"] == "prediction.cif"]
     assert len(structures) == 1 and structures[0]["preview"] == "structure"
@@ -284,6 +303,7 @@ def rehearse(folder: Path, *, browser=False) -> dict:
         "frozen_spec": spec,
         "worker_trace": trace,
         "scheduler_dispatches": len(dispatches),
+        "after_lost_start": missing["state"],
         "after_lost_ack": lost["state"],
         "after_reconcile": reconciled["state"],
         "repeated_collect_identical": first == second,

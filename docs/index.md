@@ -21,6 +21,8 @@ BioQuorum 把一次研究保存为可继续使用的项目。第一次体验可�
 
 ## 配置和扩展
 
+- [从 Python 或 notebook 核对材料版本、证据值和导出包](demo-v1.5.md)
+
 - [模型、角色、配置字段和格式兼容性](compatibility.md)
 - [Python 与 R 的项目环境、pixi 锁和跨语言文件](demo-v0.9.md)
 - [私有部署、内核隔离、出站代理和 Ollama](demo-v0.6.md) · [安全边界](../SECURITY.md)

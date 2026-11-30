@@ -259,3 +259,212 @@ def test_oversize_output_has_digest_and_onsite_condition_without_inline_bytes(tm
 def test_slurm_accounting_recovers_normalized_legacy_job_names():
     name = "bq-" + new_id()
     assert worker.slurm_rows(f"327|{name.lower()}|COMPLETED", name) == {("327", "completed")}
+
+
+def test_prepare_resumes_interrupted_staging_and_concurrent_start_runs_once(case, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    cfg, req = case
+    prepare = req.model_copy(update={"action": "prepare"})
+    query = req.model_copy(update={"action": "inspect", "payload": {}})
+    start = req.model_copy(update={"action": "start", "payload": {}})
+    root = cfg.spool / req.job_id
+    calls = []
+
+    def launch(*args):
+        calls.append(req.job_id)
+
+    monkeypatch.setattr(worker, "dispatch", launch)
+    monkeypatch.setattr(worker, "observe", lambda *a: ("running", "321"))
+    original = worker.atomic
+
+    def crash_before_publication(path, data):
+        if path.name == "request.json":
+            raise OSError("process lost while staging")
+        original(path, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(worker, "atomic", crash_before_publication)
+        with pytest.raises(OSError):
+            worker.handle(cfg, prepare)
+    assert root.is_dir() and not (root / "request.json").exists()
+    assert worker.handle(cfg, start)["state"] == "unknown"
+    assert not calls
+    assert worker.handle(cfg, prepare)["preparation"] == "ready"
+    assert worker.handle(cfg, query)["preparation"] == "ready"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        replies = list(pool.map(lambda _: worker.handle(cfg, start), range(2)))
+    assert calls == [req.job_id]
+    assert all(reply["remote_id"] == "321" for reply in replies)
+
+
+def test_dispatch_intent_survives_lost_process_and_legacy_requests_never_restart(case, monkeypatch):
+    cfg, req = case
+    prepare = req.model_copy(update={"action": "prepare"})
+    query = req.model_copy(update={"action": "inspect", "payload": {}})
+    start = req.model_copy(update={"action": "start", "payload": {}})
+    calls = []
+
+    def interrupted(*args):
+        calls.append(req.job_id)
+        raise SystemExit(1)
+
+    monkeypatch.setattr(worker, "dispatch", interrupted)
+    monkeypatch.setattr(worker, "observe", lambda *a: ("unknown", None))
+    assert worker.handle(cfg, prepare)["preparation"] == "ready"
+    with pytest.raises(SystemExit):
+        worker.handle(cfg, start)
+    assert not worker.handle(cfg, query).get("preparation")
+    assert worker.handle(cfg, start)["state"] == "unknown"
+    assert calls == [req.job_id]
+    legacy_id = new_id()
+    legacy = cfg.spool / legacy_id
+    legacy.mkdir()
+    worker.atomic(
+        legacy / "request.json",
+        dict(
+            job_id=legacy_id,
+            fingerprint=req.fingerprint,
+            backend=req.backend,
+            spec=req.payload["spec"],
+            image=cfg.image_sha256,
+            date="2026-11-30",
+        ),
+    )
+    for action in (start, query, prepare, req):
+        reply = worker.handle(cfg, action.model_copy(update={"job_id": legacy_id}))
+        assert reply["state"] == "unknown" and not reply.get("preparation")
+    assert calls == [req.job_id]
+
+
+def test_prepared_cancel_prevents_late_start(case, monkeypatch):
+    cfg, req = case
+    monkeypatch.setattr(worker, "dispatch", lambda *a: pytest.fail("cancelled job dispatched"))
+    monkeypatch.setattr(worker, "observe", lambda *a: pytest.fail("unsubmitted job queried"))
+    assert (
+        worker.handle(cfg, req.model_copy(update={"action": "prepare"}))["preparation"] == "ready"
+    )
+    for action in ("cancel", "start", "inspect"):
+        reply = worker.handle(cfg, req.model_copy(update={"action": action, "payload": {}}))
+        assert reply["state"] == "cancelled" and reply["preparation"] == "cancelled"
+        assert reply.get("remote_id") is None
+
+
+def test_onsite_retirement_of_legacy_directory_is_idempotent_and_fences_late_submit(
+    case, monkeypatch, tmp_path
+):
+    import json
+
+    cfg, req = case
+    spec_file = tmp_path / "frozen.json"
+    spec_file.write_text(json.dumps(req.payload["spec"]))
+    root = cfg.spool / req.job_id
+    monkeypatch.setattr(worker, "settings", lambda: cfg)
+    monkeypatch.setattr(
+        worker.sys,
+        "argv",
+        ["worker", "--confirm-unsubmitted", req.backend, req.job_id, str(spec_file)],
+    )
+    monkeypatch.setattr(worker, "dispatch", lambda *a: pytest.fail("retired job dispatched"))
+    assert worker.main() != 0
+    root.mkdir(parents=True)
+    (root / "inputs").mkdir()
+    (root / "inputs" / "msa").write_bytes(b"opaque-msa")
+    # As on a legacy worker: mkdir happened, yet no complete manifest was published.
+    lookup = req.model_copy(update={"action": "inspect", "payload": {}})
+    assert worker.handle(cfg, lookup) == dict(
+        job_id=req.job_id, fingerprint=req.fingerprint, state="unknown"
+    )
+    assert worker.main() == worker.main() == 0
+    for action in (lookup, req, req.model_copy(update={"action": "start", "payload": {}})):
+        receipt = worker.handle(cfg, action)
+        assert receipt["state"] == "cancelled"
+        assert receipt["preparation"] == "retired_by_operator" and not receipt.get("remote_id")
+    with pytest.raises(ValueError, match="identity"):
+        worker.handle(cfg, lookup.model_copy(update={"fingerprint": "0" * 64}))
+
+
+@pytest.mark.parametrize(
+    "evidence",
+    ["request.json", "dispatching.json", "scheduler.json", "outputs/prediction.cif", "inputs/msa"],
+)
+def test_onsite_retirement_refuses_ambiguous_history(case, tmp_path, monkeypatch, evidence):
+    import json
+
+    cfg, req = case
+    root = cfg.spool / req.job_id
+    observed = root / evidence
+    observed.parent.mkdir(parents=True)
+    observed.write_bytes(b"unmatched evidence")
+    spec_file = tmp_path / "frozen.json"
+    spec_file.write_text(json.dumps(req.payload["spec"]))
+    monkeypatch.setattr(worker, "settings", lambda: cfg)
+    monkeypatch.setattr(
+        worker.sys,
+        "argv",
+        ["worker", "--confirm-unsubmitted", req.backend, req.job_id, str(spec_file)],
+    )
+    assert worker.main() == 1
+    assert not (root / "retired.json").exists()
+
+
+@pytest.mark.parametrize("old_action", ["prepare", "submit"])
+def test_unmarked_legacy_partial_directory_never_becomes_a_new_job(case, monkeypatch, old_action):
+    cfg, req = case
+    root = cfg.spool / req.job_id
+    (root / "inputs").mkdir(parents=True)
+    original = b"previously staged input"
+    (root / "inputs" / "msa").write_bytes(original)
+    dispatched = []
+    monkeypatch.setattr(worker, "dispatch", lambda *a: dispatched.append(req.job_id))
+    monkeypatch.setattr(worker, "observe", lambda *a: ("unknown", None))
+    receipt = worker.handle(cfg, req.model_copy(update={"action": old_action}))
+    assert receipt["state"] == "unknown" and not receipt.get("preparation")
+    assert (root / "inputs" / "msa").read_bytes() == original
+    assert not (root / "request.json").exists() and not dispatched
+
+
+def test_interrupted_preparation_refuses_another_fingerprint(case, monkeypatch):
+    cfg, req = case
+    prepare = req.model_copy(update={"action": "prepare"})
+    original = worker.save_preparation
+
+    def crash(*args):
+        raise OSError("interruption before staging")
+
+    monkeypatch.setattr(worker, "save_preparation", crash)
+    with pytest.raises(OSError):
+        worker.handle(cfg, prepare)
+    monkeypatch.setattr(worker, "save_preparation", original)
+    spec = {**req.payload["spec"], "msa_source": "alternate-source"}
+    changed = req.model_copy(
+        update={
+            "action": "prepare",
+            "fingerprint": worker.ComputeSpec.model_validate(spec).fingerprint,
+            "payload": {**req.payload, "spec": spec},
+        }
+    )
+    with pytest.raises(ValueError, match="identity"):
+        worker.handle(cfg, changed)
+    assert worker.handle(cfg, prepare)["preparation"] == "ready"
+
+
+def test_incomplete_staging_can_be_cancelled_without_a_scheduler(case, monkeypatch):
+    cfg, req = case
+    prepare = req.model_copy(update={"action": "prepare"})
+
+    def crash(*args):
+        raise OSError("interruption before staging the inputs")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(worker, "save_preparation", crash)
+        with pytest.raises(OSError):
+            worker.handle(cfg, prepare)
+    query = req.model_copy(update={"action": "inspect", "payload": {}})
+    assert worker.handle(cfg, query)["preparation"] == "staging"
+    monkeypatch.setattr(worker, "dispatch", lambda *a: pytest.fail("cancelled job dispatched"))
+    monkeypatch.setattr(worker, "observe", lambda *a: pytest.fail("unsubmitted job queried"))
+    cancel = req.model_copy(update={"action": "cancel", "payload": {}})
+    for action in (cancel, query, prepare, req):
+        reply = worker.handle(cfg, action)
+        assert reply["state"] == "cancelled" and reply["preparation"] == "cancelled"

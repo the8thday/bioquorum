@@ -90,6 +90,7 @@ class WorkerReply(Contract):
     job_id: str
     fingerprint: Sha256
     remote_id: Label | None = None
+    preparation: Literal["staging", "ready", "cancelled", "retired_by_operator"] | None = None
     state: Literal[
         "unknown", "queued", "running", "completed", "cancelled", "preempted", "failed", "timed_out"
     ]
@@ -99,3 +100,16 @@ class WorkerReply(Contract):
         default_factory=dict
     )
     billed_microusd: int | None = Field(default=None, ge=0, le=10**15)
+
+    @model_validator(mode="after")
+    def validate_preparation(self) -> Self:
+        if self.preparation and (
+            self.state != ("unknown" if self.preparation in ("staging", "ready") else "cancelled")
+            or self.remote_id is not None
+            or self.hardware is not None
+            or self.software is not None
+            or self.outputs
+            or self.billed_microusd is not None
+        ):
+            raise ValueError("A preparation receipt must precede scheduler dispatch")
+        return self

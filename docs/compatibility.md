@@ -6,6 +6,10 @@
 
 项目打开时从 `.bioquorum/project.json` 取项目身份，原始事件保存在同目录的 SQLite 库。事件以 `type` 和整数 `schema_version` 识别，信封持有 ID、时间、会话、序号、actor、causation_id 和 payload。旧 payload 按连续版本转换后解析。新增版本不得改变过去事件的身份、顺序或证据语义。项目库自动事务迁移。先备份整个项目，再在副本用新版打开；降级时恢复备份。[事件目录](ARCHITECTURE.md#53-事件类型v01-起) · [旧版本夹具](../tests/fixtures/compat/generate.py)
 
+## Python SDK
+
+从 `bioquorum.sdk` 导入接口版本 1。旧项目可通过同一入口打开。脚本按稳定记录 ID 引用材料、回答、运行及导出包；兼容发布可以增加可选参数和带默认值的字段。原先导入内部模块的脚本可按[接口表与迁移示例](demo-v1.5.md)调整。弃用和不兼容变更遵循 [ADR-061](adr/061-python-sdk.md)。
+
 ## bioquorum.toml
 
 全局配置位于 `~/.bioquorum/config.toml`，项目同名设置优先；设置页修改和项目初始化还有相应的记录事件。新建项目可用 recommended、minimal 或 custom 配置。切换已有项目时保留已存储的选择。如下是公共项目的最小模型配置。

@@ -92,6 +92,10 @@ class WorkspaceError(Exception):
     pass
 
 
+class ProjectBusyError(WorkspaceError):
+    pass
+
+
 @dataclass(frozen=True)
 class AgentOptions:
     """``[agent]`` switches (ADR-018): each mechanism can be turned off on its own."""
@@ -457,14 +461,17 @@ def project_lock(root: Path):
 
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise WorkspaceError(
+            raise ProjectBusyError(
                 "Another research command or workbench owns this project"
             ) from None
         yield
 
 
 def find_root(start: Path) -> Path | None:
-    for d in (start.resolve(), *start.resolve().parents):
+    if not start.exists():
+        return None
+    resolved = start.resolve()
+    for d in (resolved, *resolved.parents):
         if (d / STATE_DIR / "project.json").is_file():
             return d
     return None

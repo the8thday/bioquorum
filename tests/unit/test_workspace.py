@@ -5,6 +5,7 @@ from bioquorum.application import workspace as wsp
 from bioquorum.cli.main import app
 from bioquorum.core.enums import Classification, ModelRole, PermissionClass
 from bioquorum.policy.permissions import PermissionRequest
+from bioquorum.sdk import SDKError, open_project
 from bioquorum.storage.events import EventStore
 from bioquorum.storage.rebuild import snapshot
 
@@ -42,6 +43,22 @@ def test_found_from_subdirectory_and_config(tmp_path):
 def test_no_project_is_an_error(tmp_path):
     with pytest.raises(wsp.WorkspaceError):
         wsp.load(tmp_path)
+
+
+@pytest.mark.anyio
+async def test_missing_sdk_path_does_not_open_its_parent_project(tmp_path):
+    wsp.init_project(tmp_path)
+    existing = tmp_path / "notes.txt"
+    existing.touch()
+    assert wsp.find_root(existing) == tmp_path.resolve()
+    missing = tmp_path / "missing"
+    dangling = tmp_path / "dangling"
+    dangling.symlink_to(missing, target_is_directory=True)
+    for path in (missing, dangling):
+        with pytest.raises(SDKError) as error:
+            async with open_project(path):
+                pytest.fail("Opened the parent project through a missing path")
+        assert error.value.code == "not_found"
 
 
 def test_default_permissions(tmp_path):

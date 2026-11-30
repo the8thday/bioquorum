@@ -8,6 +8,8 @@
 
 > 1.3.1–1.3.2 已通过本机验收。[1.3 验收与配对盲评条件](docs/release/v1.3-acceptance.md) · [1.4 作业恢复与后端验收矩阵](docs/release/v1.4-acceptance.md)
 
+> 1.5 已从候选 wheel 复验 SDK、CLI 和工作台交接，以及七份旧项目的升级与重开。[Python SDK 验收](docs/release/v1.5-acceptance.md)
+
 ## 0. 怎么用这份路线图（给执行的 AI）
 
 1. 先读 `AGENTS.md`，再读 `NEXT.md`。`NEXT.md` 写着"现在做到哪一步"（例如 `0.7.3`）。

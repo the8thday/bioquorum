@@ -356,11 +356,24 @@ class TurnRequestedV5(TurnRequestedV4):
 
 
 @register
-class TurnRequested(TurnRequestedV5):
+class TurnRequestedV6(TurnRequestedV5):
     """v6 (ADR-052): the researcher's permission mode for this turn; None = ask."""
 
     schema_version: ClassVar[int] = 6
     permission_mode: PermissionMode | None = None
+
+
+@register
+class TurnRequested(TurnRequestedV6):
+    """v7 (ADR-061): a caller may identify a retry before it receives the turn ID."""
+
+    schema_version: ClassVar[int] = 7
+    request_id: str | None = Field(default=None, pattern=r"^[0-7][0-9A-HJKMNP-TV-Z]{25}$")
+
+
+@upgrader("turn_requested", 6)
+def _turn_without_request_id(payload: dict[str, Any]) -> dict[str, Any]:
+    return {**payload, "request_id": None}
 
 
 @upgrader("turn_requested", 5)
@@ -1150,7 +1163,7 @@ class ComputeJobPlanned(EventPayload):
 
 
 @register
-class ComputeJobUpdated(EventPayload):
+class ComputeJobUpdatedV1(EventPayload):
     event_type: ClassVar[str] = "compute_job_updated"
     project_id: str
     job_id: str
@@ -1162,6 +1175,19 @@ class ComputeJobUpdated(EventPayload):
     outputs: dict[str, DataRef] = Field(default_factory=dict)
     remote_outputs: dict[str, RemoteOutput] = Field(default_factory=dict)
     billed_microusd: int | None = Field(default=None, ge=0)
+
+
+@register
+class ComputeJobUpdated(ComputeJobUpdatedV1):
+    schema_version: ClassVar[int] = 2
+    cancellation_basis: Literal["worker_before_dispatch", "worker_operator_attestation"] | None = (
+        None
+    )
+
+
+@upgrader("compute_job_updated", 1)
+def _compute_cancellation_basis(payload: dict[str, Any]) -> dict[str, Any]:
+    return {**payload, "cancellation_basis": None}
 
 
 @register

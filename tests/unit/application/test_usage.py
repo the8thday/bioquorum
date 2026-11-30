@@ -9,6 +9,7 @@ from bioquorum.application.workspace import init_project
 from bioquorum.cli.main import app
 from bioquorum.core import events as ev
 from bioquorum.core.enums import Actor, Classification, ModelRole
+from bioquorum.sdk import open_project
 from bioquorum.server.app import create_app
 
 
@@ -66,3 +67,9 @@ async def test_project_session_and_turn_usage_match_cli(tmp_path):
     cli = CliRunner().invoke(app, ["usage", sid, "-C", str(tmp_path)])
     assert cli.exit_code == 0, cli.output
     assert json.loads(cli.stdout)["session"] == report["session"]
+    async with open_project(tmp_path) as project:
+        sdk = project.usage(sid)
+        assert sdk.calls == report["session"]["total"]["calls"]
+        assert sdk.known_usd == report["session"]["total"]["known_usd"]
+        assert sdk.unknown_prices == report["session"]["total"]["unknown_prices"] == 1
+        assert sdk.cost_usd is None

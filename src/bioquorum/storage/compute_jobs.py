@@ -26,6 +26,7 @@ def records(rows: Iterable[tuple[str, str, dict]]) -> dict[str, dict]:
                 outputs={},
                 remote_outputs={},
                 remote_id=None,
+                cancellation_basis=None,
                 hardware=None,
                 software=None,
                 billed_microusd=None,
@@ -44,7 +45,7 @@ def records(rows: Iterable[tuple[str, str, dict]]) -> dict[str, dict]:
 
 def validate(
     conn: Connection,
-    payload: ev.ComputeJobPlanned | ev.ComputeJobUpdated,
+    payload: ev.ComputeJobPlanned | ev.ComputeJobUpdatedV1,
     sid: str | None,
     actor: Actor,
 ) -> None:
@@ -75,8 +76,26 @@ def validate(
         ):
             raise ValueError("Register each input as a public upload in this project")
         return
+    payload = ev.ComputeJobUpdated.model_validate(payload, from_attributes=True)
     if not job or job["revision"] != payload.prior_revision:
         raise ValueError("Job changed; reload before continuing")
+    if job["cancellation_basis"] and payload.cancellation_basis != job["cancellation_basis"]:
+        raise ValueError("Confirmed cancellation basis cannot change")
+    if payload.cancellation_basis and (
+        payload.state != "cancelled"
+        or payload.remote_id is not None
+        or job["remote_id"] is not None
+        or job["target"]["backend"] == "cloud"
+    ):
+        raise ValueError("Undispatched cancellation requires an unassigned, unmetered job")
+    if payload.state == "planned":
+        raise ValueError("A submitted job cannot return to planning")
+    if payload.state not in ("dispatching", "unknown") and not (
+        payload.remote_id or payload.cancellation_basis
+    ):
+        raise ValueError("A confirmed scheduler state requires its remote job identity")
+    if payload.billed_microusd is not None and payload.state not in TERMINAL:
+        raise ValueError("A final bill requires a terminal state")
     if payload.state == "dispatching":
         if job["state"] != "planned":
             raise ValueError("This job has already been submitted")
@@ -102,7 +121,9 @@ def validate(
             > target["budget_microusd"]
         ):
             raise ValueError("Worst-case cost or deadline exceeds the authorized limit")
-    elif job["state"] == "planned" or (job["state"] in TERMINAL and payload.state != job["state"]):
+    elif (job["state"] == "planned" and not payload.cancellation_basis) or (
+        job["state"] in TERMINAL and payload.state != job["state"]
+    ):
         raise ValueError("Invalid job state transition")
     if job["remote_id"] and payload.remote_id != job["remote_id"]:
         raise ValueError("Remote job identity changed")
@@ -114,6 +135,10 @@ def validate(
         or not (payload.remote_id and payload.hardware and payload.software)
     ):
         raise ValueError("Completed collection requires a complete, unambiguous manifest")
+    if (job["outputs"] or job["remote_outputs"]) and (
+        payload.hardware != job["hardware"] or payload.software != job["software"]
+    ):
+        raise ValueError("The environment bound to collected outputs cannot change")
     if (job["outputs"] or job["remote_outputs"]) and (
         {k: v.model_dump(mode="json") for k, v in payload.remote_outputs.items()}
         != job["remote_outputs"]

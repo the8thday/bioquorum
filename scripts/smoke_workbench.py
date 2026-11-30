@@ -7,10 +7,40 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from zipfile import ZipFile
+
+
+@contextmanager
+def running_workbench(command: list[str], root: Path):
+    log = root / "startup.log"
+    with log.open("wb") as output:
+        process = subprocess.Popen(
+            [*command, "--no-browser"],
+            cwd=root,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    try:
+        for _ in range(300):
+            if process.poll() is not None:
+                raise RuntimeError(f"Workbench exited with code {process.returncode}")
+            ready = re.search(r"http://127\.0\.0\.1:\d+/", log.read_text(errors="replace"))
+            if ready and "Application startup complete" in log.read_text(errors="replace"):
+                break
+            time.sleep(0.2)
+        else:
+            raise TimeoutError("The workbench did not report its local URL")
+        base = ready.group()
+        yield base
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGTERM)
+        process.wait(timeout=15)
 
 
 def smoke(command: list[str]) -> None:
@@ -19,26 +49,7 @@ def smoke(command: list[str]) -> None:
         root = Path(directory)
         with ZipFile(fixture) as archive:
             archive.extractall(root)
-        log = root / "startup.log"
-        with log.open("wb") as output:
-            process = subprocess.Popen(
-                [*command, "--no-browser"],
-                cwd=root,
-                stdout=output,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-        try:
-            for _ in range(300):
-                if process.poll() is not None:
-                    raise RuntimeError(f"Workbench exited with code {process.returncode}")
-                ready = re.search(r"http://127\.0\.0\.1:\d+/", log.read_text(errors="replace"))
-                if ready and "Application startup complete" in log.read_text(errors="replace"):
-                    break
-                time.sleep(0.2)
-            else:
-                raise TimeoutError("The workbench did not report its local URL")
-            base = ready.group()
+        with running_workbench(command, root) as base:
             with urlopen(base, timeout=10) as response:
                 page = response.read()
                 assert b"BioQuorum" in page and b'href="/assets/logo.svg"' in page
@@ -49,10 +60,6 @@ def smoke(command: list[str]) -> None:
                 sessions = json.load(response)
             assert "Metformin evidence review" in json.dumps(sessions)
             print("Packaged workbench opened the offline project over HTTP.")
-        finally:
-            if process.poll() is None:
-                os.killpg(process.pid, signal.SIGTERM)
-            process.wait(timeout=15)
 
 
 if __name__ == "__main__":

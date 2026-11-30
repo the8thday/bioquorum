@@ -101,7 +101,7 @@ name = "Layered architecture (ARCHITECTURE.md §2)"
 type = "layers"
 layers = [
   "bioquorum.cli",
-  "bioquorum.server",
+  "bioquorum.sdk | bioquorum.server",
   "bioquorum.application",
   "bioquorum.agent",
   "bioquorum.review",
@@ -110,6 +110,17 @@ layers = [
   "bioquorum.runtime | bioquorum.provenance | bioquorum.connectors | bioquorum.skills | bioquorum.mcp",
   "bioquorum.policy | bioquorum.storage",
   "bioquorum.core",
+]
+
+[[tool.importlinter.contracts]]
+name = "Python SDK delegates to the application layer (ADR-061)"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = ["bioquorum.sdk"]
+forbidden_modules = [
+  "bioquorum.cli", "bioquorum.server", "bioquorum.agent", "bioquorum.review",
+  "bioquorum.models", "bioquorum.tools", "bioquorum.provenance", "bioquorum.runtime",
+  "bioquorum.connectors", "bioquorum.skills", "bioquorum.mcp", "bioquorum.policy", "bioquorum.storage",
 ]
 
 [[tool.importlinter.contracts]]
@@ -122,7 +133,7 @@ source_modules = [
 ]
 forbidden_modules = [
   "bioquorum.agent", "bioquorum.review", "bioquorum.models",
-  "bioquorum.server", "bioquorum.cli", "bioquorum.application",
+  "bioquorum.server", "bioquorum.cli", "bioquorum.sdk", "bioquorum.application",
 ]
 
 [[tool.importlinter.contracts]]
@@ -142,7 +153,7 @@ allow_indirect_imports = true
 source_modules = [
   "bioquorum.core", "bioquorum.storage", "bioquorum.policy", "bioquorum.runtime",
   "bioquorum.provenance", "bioquorum.connectors", "bioquorum.skills", "bioquorum.mcp",
-  "bioquorum.tools", "bioquorum.review", "bioquorum.agent", "bioquorum.server", "bioquorum.cli", "bioquorum.application",
+  "bioquorum.tools", "bioquorum.review", "bioquorum.agent", "bioquorum.server", "bioquorum.cli", "bioquorum.sdk", "bioquorum.application",
 ]
 forbidden_modules = ["pydantic_ai", "openai", "anthropic"]  # provider SDKs too
 
@@ -153,7 +164,7 @@ allow_indirect_imports = true
 source_modules = [
   "bioquorum.core", "bioquorum.policy", "bioquorum.runtime", "bioquorum.provenance",
   "bioquorum.connectors", "bioquorum.skills", "bioquorum.mcp", "bioquorum.tools",
-  "bioquorum.models", "bioquorum.review", "bioquorum.agent", "bioquorum.server", "bioquorum.cli", "bioquorum.application",
+  "bioquorum.models", "bioquorum.review", "bioquorum.agent", "bioquorum.server", "bioquorum.cli", "bioquorum.sdk", "bioquorum.application",
 ]
 forbidden_modules = ["sqlalchemy", "alembic"]
 
@@ -164,7 +175,7 @@ allow_indirect_imports = true
 source_modules = [
   "bioquorum.core", "bioquorum.storage", "bioquorum.policy", "bioquorum.provenance",
   "bioquorum.connectors", "bioquorum.skills", "bioquorum.mcp", "bioquorum.tools",
-  "bioquorum.models", "bioquorum.review", "bioquorum.agent", "bioquorum.server", "bioquorum.cli", "bioquorum.application",
+  "bioquorum.models", "bioquorum.review", "bioquorum.agent", "bioquorum.server", "bioquorum.cli", "bioquorum.sdk", "bioquorum.application",
 ]
 forbidden_modules = ["jupyter_client"]
 
@@ -182,7 +193,7 @@ allow_indirect_imports = true
 source_modules = [
   "bioquorum.core", "bioquorum.storage", "bioquorum.policy", "bioquorum.runtime",
   "bioquorum.provenance", "bioquorum.connectors", "bioquorum.skills", "bioquorum.tools",
-  "bioquorum.models", "bioquorum.review", "bioquorum.agent", "bioquorum.server", "bioquorum.cli", "bioquorum.application",
+  "bioquorum.models", "bioquorum.review", "bioquorum.agent", "bioquorum.server", "bioquorum.cli", "bioquorum.sdk", "bioquorum.application",
 ]
 forbidden_modules = ["mcp", "mcp_types"]
 
@@ -194,13 +205,14 @@ source_modules = [
   "bioquorum.core", "bioquorum.storage", "bioquorum.policy", "bioquorum.runtime",
   "bioquorum.provenance", "bioquorum.connectors", "bioquorum.skills", "bioquorum.mcp",
   "bioquorum.tools", "bioquorum.models", "bioquorum.review", "bioquorum.agent",
-  "bioquorum.application", "bioquorum.cli",
+  "bioquorum.application", "bioquorum.cli", "bioquorum.sdk",
 ]
 forbidden_modules = ["fastapi", "starlette", "uvicorn"]
 
 [tool.hatch.build.targets.sdist]
 include = [
   "/src/bioquorum/**/*.py",
+  "/src/bioquorum/sdk/py.typed",
   "/src/bioquorum/runtime/*.R",
   "/src/bioquorum/skills/builtin/*/SKILL.md",
   "/src/bioquorum/application/examples/*.json",

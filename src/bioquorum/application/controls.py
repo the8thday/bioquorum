@@ -28,6 +28,10 @@ class ConflictError(ValueError):
     pass
 
 
+class ArchivedSessionError(ConflictError):
+    pass
+
+
 @dataclass
 class LiveTurn:
     task: asyncio.Task[None]
@@ -36,6 +40,7 @@ class LiveTurn:
     characters: int = 0
     permissions: dict[str, asyncio.Future[Decision]] = field(default_factory=dict)
     policy: PermissionPolicy | None = None
+    permission_ready: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 def session_grants(events: list[ev.Event]) -> list[tuple[PermissionClass, str]]:
@@ -137,7 +142,7 @@ class ResearchControls:
     def require_active_session(self, sid: str) -> list[ev.Event]:
         events = self.require_session(sid)
         if is_archived(events):
-            raise ConflictError("Session is archived")
+            raise ArchivedSessionError("Session is archived")
         return events
 
     def check_session(self, sid: str) -> None:
@@ -305,6 +310,21 @@ class ResearchControls:
         finally:
             self.reviewing = False
 
+    def submit_request(
+        self, sid: str, question: str, attachments: list[str], request_id: str | None
+    ) -> ev.Event:
+        """Submit a direct turn or retrieve the original receipt while owning the project."""
+        if request_id is not None:
+            for event in self.require_session(sid):
+                if event.type != "turn_requested" or event.payload.get("request_id") != request_id:
+                    continue
+                if event.payload["question"] != redact(question.strip()) or event.payload[
+                    "attachments"
+                ] != list(dict.fromkeys(attachments)):
+                    raise ConflictError("The request ID already identifies another submission")
+                return event
+        return self.submit(sid, question, attachments=attachments, _request_id=request_id)
+
     def submit(
         self,
         sid: str,
@@ -316,6 +336,7 @@ class ResearchControls:
         attachments: list[str] | None = None,
         reasoning_effort: ev.ReasoningEffort | None = None,
         permission_mode: ev.PermissionMode | None = None,
+        _request_id: str | None = None,
     ) -> ev.Event:
         self.ensure_idle()
         events = self.require_active_session(sid)
@@ -381,6 +402,7 @@ class ResearchControls:
             sid,
             ev.TurnRequested(
                 question=question,
+                request_id=_request_id,
                 plan_id=plan_id,
                 worker_model=worker_model,
                 references=references or [],
@@ -510,10 +532,13 @@ class ResearchControls:
             assert req.request_id is not None
             future: asyncio.Future[Decision] = asyncio.get_running_loop().create_future()
             live.permissions[req.request_id] = future
+            live.permission_ready.set()
             try:
                 return await future
             finally:
                 live.permissions.pop(req.request_id, None)
+                if not live.permissions:
+                    live.permission_ready.clear()
 
         def on_delta(text: str) -> None:
             live.characters += len(text)
@@ -644,6 +669,18 @@ class ResearchControls:
         if live is not None and live.policy is not None:
             live.policy.revoke_scope(PermissionScope.SESSION)
 
+    async def wait_for_attention(self, sid: str, turn_id: str) -> None:
+        """Wake when this live turn finishes or its permission gate needs a decision."""
+        live = self.tasks.get(sid)
+        if live is None or live.turn_id != turn_id:
+            raise ConflictError("This process does not own the running turn")
+        permission = asyncio.create_task(live.permission_ready.wait())
+        try:
+            await asyncio.wait({permission, live.task}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            permission.cancel()
+            await asyncio.gather(permission, return_exceptions=True)
+
     async def stop(self, sid: str) -> None:
         self.require_active_session(sid)
         live = self.tasks.get(sid)
@@ -651,11 +688,13 @@ class ResearchControls:
             raise ConflictError("No running research turn to stop")
         live.stopping = True
         live.task.cancel()
-        await asyncio.gather(live.task, return_exceptions=True)
-        if self.tasks.get(sid) is live:
-            del self.tasks[sid]
-            # A task cancelled before its first instruction never reaches _run's finally.
-            self._finish(sid, live.turn_id, "interrupted")
+        try:
+            await asyncio.gather(live.task, return_exceptions=True)
+        finally:
+            if live.task.done() and self.tasks.get(sid) is live:
+                # Neither an unstarted turn nor a cancelled caller can finish this later.
+                self._finish(sid, live.turn_id, "interrupted")
+                del self.tasks[sid]
 
     async def reset_session_kernels(self) -> None:
         previous, self.session_kernels = self.session_kernels, SessionKernels()

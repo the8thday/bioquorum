@@ -62,3 +62,7 @@ jobs:
       - run: |
           wheels=(dist/*.whl)
           uvx --from "${wheels[0]}" bioquorum --help
+      - name: Verify the installed Python SDK against offline projects
+        run: |
+          wheels=(dist/*.whl)
+          uv run --python 3.12 --no-project --isolated --with "$PWD/${wheels[0]}" python scripts/smoke_sdk.py

@@ -139,9 +139,12 @@ async def operate(
         check_target()
         if action == "collect" and (job["outputs"] or job["remote_outputs"]):
             return ToolResult.text(job_id)
-        if action != "submit" and job["state"] == "planned":
+        cancel_staged = (
+            action == "cancel" and job["state"] == "planned" and target.backend != "cloud"
+        )
+        if action != "submit" and job["state"] == "planned" and not cancel_staged:
             raise ValueError("Job has not been submitted")
-        method = action
+        method: str = action
         payload: dict = {}
 
         def append(state, **updates):
@@ -155,6 +158,7 @@ async def operate(
                         k: job[k]
                         for k in (
                             "remote_id",
+                            "cancellation_basis",
                             "hardware",
                             "software",
                             "outputs",
@@ -169,6 +173,14 @@ async def operate(
                 event, actor=Actor.USER, session_id=None, causation_id=ctx.requested_event_id
             )
             job.update(saved.payload, revision=saved.id)
+
+        async def request(operation: str, body: dict) -> WorkerReply:
+            check_target()
+            result = await endpoint.request(operation, job_id, spec.fingerprint, body)
+            reply = WorkerReply.model_validate(result)
+            if reply.job_id != job_id or reply.fingerprint != spec.fingerprint:
+                raise ValueError("Worker reply does not identify the frozen job")
+            return reply
 
         if action == "submit" and job["state"] == "planned":
             if target != ComputeTarget.model_validate(job["target"]):
@@ -214,21 +226,57 @@ async def operate(
                 if path.stat().st_size > 4 * 1024 * 1024:
                     raise ValueError("Input exceeds the worker transfer limit")
                 payload["blobs"][digest] = base64.b64encode(path.read_bytes()).decode("ascii")
+            if probe.get("prepare_before_dispatch") is True and target.backend != "cloud":
+                try:
+                    preparation = await request("prepare", payload)
+                except (OSError, ValidationError):
+                    raise ValueError("Worker preparation unconfirmed; retry the same job") from None
+                if preparation.preparation != "ready":
+                    raise ValueError("Worker did not confirm an unlaunched, prepared job")
+                method = "start"
+                payload = {}
+            check_target()
             append("dispatching")
         elif action == "submit":
             method = "inspect"
+
         try:
-            response = await endpoint.request(method, job_id, spec.fingerprint, payload)
-            reply = WorkerReply.model_validate(response)
+            if cancel_staged:
+                reply = await request("inspect", {})
+                if reply.preparation in ("staging", "ready"):
+                    reply = await request("cancel", {})
+                if reply.preparation not in ("cancelled", "retired_by_operator"):
+                    raise ValueError("Worker could not confirm a cancellation before dispatch")
+            else:
+                reply = await request(method, payload)
+            if (
+                action == "submit"
+                and method == "inspect"
+                and reply.preparation == "ready"
+                and target.backend != "cloud"
+                and job["state"] in ("dispatching", "unknown")
+                and job["remote_id"] is None
+            ):
+                if target != ComputeTarget.model_validate(job["target"]):
+                    raise ValueError("Resource limits changed before starting the prepared job")
+                reply = await request("start", {})
         except (OSError, ValidationError):
+            if cancel_staged:
+                raise ValueError(
+                    "Worker could not confirm a cancellation before dispatch"
+                ) from None
             if job["state"] not in TERMINAL and job["state"] != "unknown":
                 append("unknown")
             return ToolResult.text(
                 "Worker state unknown; reconcile the recorded submission identity"
             )
-        if reply.job_id != job_id or reply.fingerprint != spec.fingerprint:
-            raise ValueError("Worker reply does not identify the frozen job")
-        if reply.state != "unknown" and not reply.remote_id:
+        if reply.preparation and (target.backend == "cloud" or job["remote_id"] is not None):
+            raise ValueError("Preparation receipt conflicts with the recorded job")
+        undispatched = {
+            "cancelled": "worker_before_dispatch",
+            "retired_by_operator": "worker_operator_attestation",
+        }.get(reply.preparation or "")
+        if reply.state != "unknown" and not reply.remote_id and not undispatched:
             raise ValueError("Worker response lacks a remote job identity")
         for label in (reply.remote_id, reply.hardware, reply.software):
             if label:
@@ -264,6 +312,7 @@ async def operate(
             raise ValueError("A final bill requires a terminal state")
         changes = dict(
             remote_id=reply.remote_id or job["remote_id"],
+            cancellation_basis=undispatched or job["cancellation_basis"],
             hardware=reply.hardware or job["hardware"],
             software=reply.software or job["software"],
             outputs=outputs,

@@ -46,7 +46,7 @@
 
 ```
 ┌──────────── 入口层 ─────────────────────────────────────────────────┐
-│  cli/ (bq 命令)     mcp server 模式     [web/ 推后]     [sdk 推后]   │
+│  cli/ (bq 命令)     mcp server 模式     web/ 工作台     sdk/ Python   │
 └──────────▲──────────────────▲──────────────────────────────────────┘
            │                  │
 ┌──────────┴──────────────────┼───────┐
@@ -69,7 +69,8 @@
 【承重】**依赖方向**，由 import-linter 在 pre-commit 和 CI 中检查：
 
 ```
-server, cli  →  agent  →  review  →  models  →  tools
+SDK → application
+server, cli  →  application  →  agent  →  review  →  models  →  tools
 tools  →  runtime, provenance, connectors, skills, mcp  →  policy, storage  →  core
 ```
 
@@ -478,6 +479,8 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 - 【承重】构建产物作为静态文件随 Python 包发布，用户不需要 Node。
 - 前端：v0.3 至 v0.6 是随包发布的原生 JavaScript、HTML 和 CSS（ADR-021）；v0.7 起改为 `web/` 下的 React + TypeScript + Vite 工程，构建产物提交到 `src/bioquorum/server/web/`，CI 检查与源码一致（ADR-029）。每轮的选择写进 `turn_requested`，项目设置的修改写成事件；密钥不经过界面。
 - 文件查看器依据产物类型懒加载；选区附于轮次引用，可从会话历史恢复。CAS 中的表格单元格、序列片段和同次运行的样本映射由服务端解析，模型只收到有界选段（ADR-042）。
+- `compute_job_updated` v2 的可选字段 `cancellation_basis` 区分工作端证明尚未派发、管理员现场签认及常规调度取消；历史记录可缺省。见 [ADR-062](adr/062-compute-dispatch-recovery.md)。
+- `turn_requested` v7 保存可选的脚本请求标识。旧事件升级为空；同会话使用相同标识和相同参数查询原轮次。[ADR-061](adr/061-python-sdk.md)
 - `turn_requested` v6 保存可选的 `permission_mode`（`ask` / `auto` / `full`），v5 升级为空值（后端按 `ask` 处理）；工作台新建会话默认使用 `auto`，后续轮次沿用本会话上一轮记录值，且任何模式均不放宽数据分级、沙箱隔离与项目显式撤销（ADR-052）。
 - `turn_requested` v5 保存可选的 `reasoning_effort`（`low` / `medium` / `high`），v4 升级为空值，表示服务商默认；`model_call_started` v2 记录实际发送的强度，v1 升级为空值。会话授权从 `permission_decided`（`scope = session`）推出，`session_permissions_reset` 之前的会话授权失效（ADR-051）。
 - `turn_requested` v3 保存本轮引用及记录标识，v2 记录升级为空列表。引用只能解析到本会话或分叉继承的记录，来源和运行代码作为不可信数据传给模型。
@@ -603,3 +606,5 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 | 058 | [机构来源的只读许可与材料修订](adr/058-institutional-sources.md) |
 | 059 | [冻结证据与假设修订](adr/059-hypothesis-revisions.md) |
 | 060 | [外部计算作业与支出预留](adr/060-compute-jobs.md) |
+| 061 | [研究脚本使用的 Python SDK](adr/061-python-sdk.md) |
+| 062 | [外部作业中断后的派发与恢复](adr/062-compute-dispatch-recovery.md) |

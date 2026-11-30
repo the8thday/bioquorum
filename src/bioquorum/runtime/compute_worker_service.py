@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -59,7 +59,7 @@ class Request(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     protocol: Literal[1]
     backend: Literal["local", "ssh", "slurm"]
-    action: Literal["probe", "submit", "inspect", "collect", "cancel"]
+    action: Literal["probe", "prepare", "start", "submit", "inspect", "collect", "cancel"]
     job_id: JobId
     fingerprint: Sha256
     payload: dict
@@ -96,20 +96,28 @@ def command(
     return (proc.stdout or b"").decode().strip()
 
 
-def atomic(path: Path, data: dict):
+def sync_directory(path: Path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def atomic_bytes(path: Path, data: bytes):
     with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         try:
-            tmp.write(canonical_json(data))
+            tmp.write(data)
             tmp.flush()
             os.fsync(tmp.fileno())
             os.replace(tmp.name, path)
-            fd = os.open(path.parent, os.O_RDONLY)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
+            sync_directory(path.parent)
         finally:
             Path(tmp.name).unlink(missing_ok=True)
+
+
+def atomic(path: Path, data: dict):
+    atomic_bytes(path, canonical_json(data))
 
 
 def validate_model(cfg: Settings, spec: ComputeSpec):
@@ -412,15 +420,129 @@ def observe(req: Request, root: Path, record: dict) -> tuple[str, str | None]:
     return "unknown", None
 
 
+def open_staging_slot(spool: Path, root: Path, identity: dict):
+    """Publish a new job directory together with its durable pre-dispatch identity."""
+    spool.mkdir(mode=0o700, exist_ok=True, parents=True)
+    sync_directory(spool.parent)
+    with (spool / "prepare.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if root.exists():
+            return
+        with TemporaryDirectory(prefix=".preparing-", dir=spool) as tmp:
+            slot = Path(tmp) / "slot"
+            slot.mkdir(mode=0o700)
+            atomic(slot / "staging.json", identity)
+            slot.rename(root)
+            sync_directory(spool)
+
+
+def save_preparation(
+    root: Path, cfg: Settings, req: Request, spec: ComputeSpec, content: dict[str, bytes]
+):
+    """Publish the request only after its inputs are durable, under the job lock."""
+    (root / "inputs").mkdir(exist_ok=True)
+    (root / "outputs").mkdir(exist_ok=True)
+    for name, data in content.items():
+        atomic_bytes(root / "inputs" / name, data)
+    date = (dt.datetime.now(dt.UTC).date() - dt.timedelta(days=1)).isoformat()
+    atomic(
+        root / "request.json",
+        {
+            "job_id": req.job_id,
+            "fingerprint": req.fingerprint,
+            "spec": spec.model_dump(),
+            "image": cfg.image_sha256,
+            "date": date,
+            "backend": req.backend,
+            "prepare_before_dispatch": True,
+        },
+    )
+
+
+def start_prepared(cfg: Settings, req: Request, root: Path, record: dict):
+    """After the durable intent, every later request must reconcile with the scheduler."""
+    frozen = ComputeSpec.model_validate(record["spec"])
+    validate_model(cfg, frozen)
+    if record["image"] != cfg.image_sha256 or frozen.fingerprint != req.fingerprint:
+        raise ValueError("Prepared job or configured image changed")
+    for name, digest in frozen.inputs.items():
+        if sha256_file(root / "inputs" / name) != digest:
+            raise ValueError("Prepared input changed")
+    atomic(root / "dispatching.json", {"job_id": req.job_id, "fingerprint": req.fingerprint})
+    with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+        dispatch(cfg, req, frozen, root)
+
+
+def retired_receipt(root: Path, req: Request) -> dict:
+    receipt = json.loads((root / "retired.json").read_bytes())
+    if any(receipt.get(key) != getattr(req, key) for key in ("job_id", "fingerprint", "backend")):
+        raise ValueError("Retired submission identity conflict")
+    return {
+        "job_id": req.job_id,
+        "fingerprint": req.fingerprint,
+        "state": "cancelled",
+        "preparation": "retired_by_operator",
+    }
+
+
+def confirm_unsubmitted(cfg: Settings, backend: str, job_id: str, spec_path: Path) -> dict:
+    """Fence a legacy partial slot after the worker operator has verified scheduler history."""
+    spec = ComputeSpec.model_validate_json(spec_path.read_bytes())
+    req = Request.model_validate(
+        dict(
+            protocol=1,
+            backend=backend,
+            action="cancel",
+            payload={},
+            job_id=job_id,
+            fingerprint=spec.fingerprint,
+        )
+    )
+    root = cfg.spool / req.job_id
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("No existing job directory to retire")
+    with (root / "reconcile.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if (root / "retired.json").exists():
+            return retired_receipt(root, req)
+        allowed = {"inputs", "outputs", "reconcile.lock"}
+        if any(item.name not in allowed or item.is_symlink() for item in root.iterdir()):
+            raise ValueError("Job history requires onsite investigation")
+        out = root / "outputs"
+        if out.exists() and any(out.iterdir()):
+            raise ValueError("Output evidence requires onsite investigation")
+        staged = root / "inputs"
+        if staged.exists():
+            expected_files = {staged / name: digest for name, digest in spec.inputs.items()}
+            for item in staged.iterdir():
+                expected = expected_files.get(item)
+                if (
+                    not expected
+                    or not stat.S_ISREG(item.lstat().st_mode)
+                    or expected != sha256_file(item)
+                ):
+                    raise ValueError("Staged inputs differ from the operator's frozen request")
+        atomic(
+            root / "retired.json",
+            {
+                "job_id": req.job_id,
+                "fingerprint": req.fingerprint,
+                "backend": req.backend,
+                "confirmed_at": dt.datetime.now(dt.UTC).isoformat(),
+            },
+        )
+        return retired_receipt(root, req)
+
+
 def handle(cfg: Settings, req: Request) -> dict:
     root = cfg.spool / req.job_id
     identity = {"job_id": req.job_id, "fingerprint": req.fingerprint}
-    if req.action in ("submit", "probe"):
+    spec = None
+    content = {}
+    if req.action in ("submit", "prepare", "probe"):
         spec = ComputeSpec.model_validate(req.payload["spec"])
-        if (
-            set(req.payload) != ({"spec", "blobs"} if req.action == "submit" else {"spec"})
-            or spec.fingerprint != req.fingerprint
-        ):
+        expected = {"spec"} if req.action == "probe" else {"spec", "blobs"}
+        if set(req.payload) != expected or spec.fingerprint != req.fingerprint:
             raise ValueError("Invalid job manifest")
         if req.action == "probe":
             missing = missing_prerequisites(cfg, req)
@@ -429,43 +551,69 @@ def handle(cfg: Settings, req: Request) -> dict:
                     probe(cfg, req, spec)
                 except (ValueError, OSError, subprocess.SubprocessError):
                     missing.append("model_gpu_or_isolation_probe")
-            return {**identity, "ready": not missing, "offline": not missing, "missing": missing}
+            return {
+                **identity,
+                "ready": not missing,
+                "offline": not missing,
+                "missing": missing,
+                "prepare_before_dispatch": True,
+            }
         validate_model(cfg, spec)
         content = inputs(spec, req.payload["blobs"])
-        cfg.spool.mkdir(mode=0o700, exist_ok=True, parents=True)
-        try:
-            root.mkdir(mode=0o700)
-        except FileExistsError:
-            pass
-        else:
-            (root / "inputs").mkdir()
-            (root / "outputs").mkdir()
-            for name, data in content.items():
-                (root / "inputs" / name).write_bytes(data)
-            date = (dt.datetime.now(dt.UTC).date() - dt.timedelta(days=1)).isoformat()
-            atomic(
-                root / "request.json",
-                {
-                    **identity,
-                    "spec": spec.model_dump(),
-                    "image": cfg.image_sha256,
-                    "date": date,
-                    "backend": req.backend,
-                },
-            )
-            # A durable reservation exists even when dispatch succeeds but its acknowledgement is lost.
-            with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
-                dispatch(cfg, req, spec, root)
+        open_staging_slot(cfg.spool, root, {**identity, "backend": req.backend})
     elif req.payload:
         raise ValueError("Unexpected action payload")
-    if not (root / "request.json").is_file():
+    elif not root.is_dir():
         return {**identity, "state": "unknown"}
-    record = json.loads((root / "request.json").read_bytes())
-    if record["fingerprint"] != req.fingerprint or record["backend"] != req.backend:
-        raise ValueError("Submission identity conflict")
 
     with (root / "reconcile.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if (root / "retired.json").exists():
+            return retired_receipt(root, req)
+        request_path = root / "request.json"
+        dispatched = root / "dispatching.json"
+        terminal = root / "terminal.json"
+        cancelled = {**identity, "state": "cancelled", "preparation": "cancelled"}
+        if not request_path.is_file():
+            staging = root / "staging.json"
+            if not staging.is_file():
+                return {**identity, "state": "unknown"}
+            if json.loads(staging.read_bytes()) != {**identity, "backend": req.backend}:
+                raise ValueError("Staged submission identity conflict")
+            if terminal.exists():
+                if json.loads(terminal.read_bytes()) == cancelled:
+                    return cancelled
+                return {**identity, "state": "unknown"}
+            evidence = ("dispatching.json", "scheduler.json", "output.json", "stop-confirmed.json")
+            out = root / "outputs"
+            if any((root / name).exists() for name in evidence) or (
+                out.exists() and any(out.iterdir())
+            ):
+                return {**identity, "state": "unknown"}
+            if req.action == "cancel":
+                atomic(terminal, cancelled)
+                return cancelled
+            if spec is None:
+                return {**identity, "state": "unknown", "preparation": "staging"}
+            save_preparation(root, cfg, req, spec, content)
+        record = json.loads(request_path.read_bytes())
+        if (
+            record["fingerprint"] != req.fingerprint
+            or record["backend"] != req.backend
+            or record["job_id"] != req.job_id
+        ):
+            raise ValueError("Submission identity conflict")
+        if (
+            record.get("prepare_before_dispatch") is True
+            and not dispatched.exists()
+            and not terminal.exists()
+        ):
+            if req.action == "cancel":
+                atomic(terminal, cancelled)
+            elif req.action in ("start", "submit"):
+                start_prepared(cfg, req, root, record)
+            else:
+                return {**identity, "state": "unknown", "preparation": "ready"}
         return reconcile(req, root, record, identity)
 
 
@@ -503,7 +651,13 @@ def reconcile(req: Request, root: Path, record: dict, identity: dict) -> dict:
 def main() -> int:
     prior_mask = os.umask(0o077)
     try:
-        if sys.argv[1:] == ["--node-probe"]:
+        if len(sys.argv) == 5 and sys.argv[1] == "--confirm-unsubmitted":
+            print(
+                json.dumps(
+                    confirm_unsubmitted(settings(), sys.argv[2], sys.argv[3], Path(sys.argv[4]))
+                )
+            )
+        elif sys.argv[1:] == ["--node-probe"]:
             print(hardware(container(settings())))
         elif (
             len(sys.argv) == 3
