@@ -85,6 +85,7 @@ class ModelClient:
         self.image_loader = image_loader
         self.outbound_proxy = outbound_proxy
         self.max_output_tokens = max_output_tokens
+        self.max_retries: int | None = None
         self.reasoning_effort: str | None = None
 
     def with_reasoning(self, effort: str | None) -> ModelClient:
@@ -117,6 +118,15 @@ class ModelClient:
             self.router.config, roles={role: [selected] for role in ModelRole}, reviewer_auto=False
         )
         client.router = Router(config)
+        return client
+
+    def single_request(
+        self, name: str, classification: Classification, *, output_tokens: int
+    ) -> ModelClient:
+        """Pin one model and disable provider retries for a cost-bounded logical request."""
+        client = self.for_evaluation(name, classification)
+        client.max_output_tokens = output_tokens
+        client.max_retries = 0
         return client
 
     def _images_for(self, route: Route) -> ImageLoader | None:
@@ -156,6 +166,8 @@ class ModelClient:
         )
         history = to_provider(messages, family=route.family, image_loader=image_loader)
         settings: ModelSettings = {}
+        if self.max_retries is not None:
+            settings["max_retries"] = self.max_retries
         if self.max_output_tokens is not None:
             settings["max_tokens"] = self.max_output_tokens
         if effort is not None:
@@ -200,13 +212,14 @@ class ModelClient:
         *,
         session_id: str,
         classification: Classification,
+        project_id: str | None = None,
         causation_id: str | None = None,
         on_delta: OnDelta | None = None,
     ) -> Completion:
         actor = _ACTOR.get(role, Actor.AGENT)
 
         def checked_level(declared: Classification) -> Classification:
-            current = self.store.effective_classification(declared, session_id)
+            current = self.store.effective_classification(declared, session_id, project_id)
             try:
                 self.router.resolve(role, current)
             except PolicyViolation as exc:

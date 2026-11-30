@@ -170,7 +170,7 @@ with TemporaryDirectory() as directory, socket.socket() as sock:
         from comparison_fixture import comparison_fixture
 
         controls, *_ = comparison_fixture(Path(directory), unit=None)
-    elif os.environ.get("BQ_TEST_SCENARIO_D"):
+    elif os.environ.get("BQ_TEST_SCENARIO_D") or os.environ.get("BQ_TEST_HYPOTHESES"):
         from scenario_d_fixture import scenario_d_controls
 
         controls = scenario_d_controls(directory)

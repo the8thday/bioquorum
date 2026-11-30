@@ -85,7 +85,7 @@ def report(ws: Workspace, store: EventStore, sid: str) -> dict:
         for event in store.read(None, types=["model_evaluated"])
         if event.payload["project_id"] == ws.project_id
     ]
-    for item in store.model_usage_rows([*sessions, *children, *evaluations]):
+    for item in store.model_usage_rows([ws.project_id, *sessions, *children, *evaluations]):
         source = item["session_id"]
         owner, seq = children.get(source, (source, item["seq"]))
         row = {**item, "role": "subtask" if source in children else item["role"]}

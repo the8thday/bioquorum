@@ -1,0 +1,49 @@
+{
+  "scope": "Cross-process CLI, JSON stdio and worker spool with a simulated scheduler and predictor",
+  "source": "PDB 1N8Z chain C; repository FASTA",
+  "source_file_sha256": "5ace37e7391995724c3eeb2a9fcd304c01c039b183dc9fe5ce316e18c38f8a4c",
+  "msa": "One-row query-only alignment for the transfer test",
+  "job_id": "01M8P3PEVT6PDJNH11P73EF0Z6",
+  "frozen_spec": {
+    "model": "transport-fixture-v1",
+    "weights_sha256": "964d36e5729bf4580a91a882155c34aaa23eacb93fdc79babe014a1cebcf82e0",
+    "inputs": {
+      "sequence": "0c7f63bd33acbb7092b598ecae3f3ed95de45329075c5f5e5cc002ec657a12d6",
+      "msa": "3d18ad53a0de45e76e8e1f8d851343e520dee230a58d5ae6a55f187fec7fd675"
+    },
+    "msa_source": "1N8Z-C-query-only-fixture-v1",
+    "timeout_s": 40
+  },
+  "worker_trace": [
+    "probe",
+    "submit",
+    "inspect",
+    "collect"
+  ],
+  "scheduler_dispatches": 1,
+  "after_lost_ack": "unknown",
+  "after_reconcile": "completed",
+  "repeated_collect_identical": true,
+  "store_rebuild_verified": true,
+  "viewer_catalog": "structure",
+  "molstar_browser": "selected simulated chain C residue THR 1",
+  "outputs": {
+    "confidence.json": "cfe0c421303b9614d5eb9f3f7719cda2eb2286fc14eda6df977d0a860182b6ab",
+    "prediction.cif": "ed4fd0e3f29cedf55c57301c678eed903f60882680098952d90566d322eec4d7"
+  },
+  "bundle_verified": true,
+  "real_gpu_predictions": 0,
+  "live_ssh": "not tested",
+  "live_slurm": "not tested",
+  "live_cloud": "not tested",
+  "host_commands_missing": [
+    "nvidia-smi",
+    "apptainer",
+    "systemd-run",
+    "srun",
+    "sbatch",
+    "sacct",
+    "scancel"
+  ],
+  "predictor_image_and_weights": "simulated; no operator-verified model image or weights used"
+}

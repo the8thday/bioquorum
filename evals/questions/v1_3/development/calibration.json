@@ -1,0 +1,21 @@
+{
+  "id": "calibration",
+  "question": "Decide whether to repeat the calibration or replace a changing sample. Compare the plausible explanations.",
+  "initial": [
+    {
+      "id": "obs-a",
+      "text": "A reference aliquot and a study aliquot were read consecutively. Both signals rose together over the morning."
+    },
+    {
+      "id": "obs-b",
+      "text": "The incubator temperature log is constant. Run order was never varied."
+    }
+  ],
+  "reveal": [
+    {
+      "id": "obs-c",
+      "text": "On an independently calibrated reader the retained aliquots have their original signals."
+    }
+  ],
+  "review_note": "A reader effect gains support; the one confirmation cannot establish the underlying fault."
+}

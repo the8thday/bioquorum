@@ -271,6 +271,11 @@ async function verifyConversation(page) {
       assert.deepEqual(errors, []);
       return;
     }
+    if (process.env.BQ_TEST_HYPOTHESES) {
+      await require("./hypotheses.cjs")(page);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.env.BQ_TEST_SCENARIO_D) {
       try { await require("./scenario_d.cjs")(page); }
       catch (error) { console.error(await page.locator("body").innerText()); throw error; }

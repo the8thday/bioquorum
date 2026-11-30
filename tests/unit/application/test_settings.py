@@ -226,3 +226,39 @@ def test_research_tool_settings_show_local_profiles_and_effective_database_polic
         }
     ]
     assert "Internal instructions" not in str(state)
+
+
+def test_hypothesis_assistance_switch_leaves_and_resets_recommended_profile(tmp_path):
+    from bioquorum.application.settings import SettingsEdit, save, snapshot
+
+    controls = ResearchControls(init_project(tmp_path))
+    before = snapshot(controls)
+    assert not before["agent"]["hypothesis_assistance"]
+    after = save(
+        controls,
+        SettingsEdit(revision=before["revision"], patch={"agent": {"hypothesis_assistance": True}}),
+    )
+    assert after["agent"]["hypothesis_assistance"] and after["profile"]["name"] == "custom"
+    reset = save(
+        controls,
+        SettingsEdit(revision=after["revision"], patch={"profile": {"name": "recommended"}}),
+    )
+    assert not reset["agent"]["hypothesis_assistance"]
+
+
+def test_saving_visible_permissions_retains_site_compute_revocation(tmp_path):
+    from bioquorum.application.settings import SettingsEdit, save, snapshot
+
+    ws = init_project(tmp_path)
+    ws.config["permissions"] = {"revoked": [["network", "compute:research"]]}
+    ws.base_config = ws.config
+    controls = ResearchControls(ws)
+    result = save(
+        controls,
+        SettingsEdit(
+            revision=snapshot(controls)["revision"], patch={"permissions": {"revoked": []}}
+        ),
+    )
+    assert result["revision"] and ws.config["permissions"]["revoked"] == [
+        ["network", "compute:research"]
+    ]

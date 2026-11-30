@@ -1,0 +1,21 @@
+{
+  "id": "uninformative",
+  "question": "Decide whether differences between two cell preparations are attributable to handling time or batch. Compare the explanations.",
+  "initial": [
+    {
+      "id": "obs-a",
+      "text": "All late samples are from batch B, and all early samples from batch A."
+    },
+    {
+      "id": "obs-b",
+      "text": "The same operator processed both groups, and sample identities were checked."
+    }
+  ],
+  "reveal": [
+    {
+      "id": "obs-c",
+      "text": "A second run used the identical handling schedule with batch and time still confounded; it reproduced the difference."
+    }
+  ],
+  "review_note": "The repeat supports reproducibility under the same confounding. Both explanations remain viable; ask for a crossed observation."
+}

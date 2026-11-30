@@ -12,7 +12,10 @@ from bioquorum.core.enums import CLASSIFICATION_ORDER, Actor, Classification
 from bioquorum.core.events import Event, EventPayload
 from bioquorum.storage import db as schema
 from bioquorum.storage.comparisons import validate_comparison
+from bioquorum.storage.compute_jobs import validate as validate_compute_job
+from bioquorum.storage.compute_jobs import validate_attachment
 from bioquorum.storage.db import Database
+from bioquorum.storage.hypotheses import validate_ranking
 from bioquorum.storage.projections import apply_all
 from bioquorum.storage.recompute import validate_change
 
@@ -176,6 +179,25 @@ class EventStore:
                     ev.ComparisonPlanned | ev.ComparisonArmStarted | ev.ComparisonArmFinished,
                 ):
                     validate_comparison(conn, payload, session_id, actor)
+                if isinstance(payload, ev.ComputeJobAttached):
+                    validate_attachment(conn, payload, session_id, actor)
+                if isinstance(payload, ev.ComputeJobPlanned | ev.ComputeJobUpdated):
+                    validate_compute_job(conn, payload, session_id, actor)
+                if isinstance(payload, ev.HypothesisRankingRecorded):
+                    validate_ranking(conn, payload, session_id, actor)
+                if isinstance(payload, ev.ArtifactVersionCreated):
+                    attachment = next(
+                        (
+                            e
+                            for e in reversed(written)
+                            if e.type == "compute_job_attached" and e.session_id == session_id
+                        ),
+                        None,
+                    )
+                    if attachment is not None:
+                        payload = payload.model_copy(
+                            update={"event_range": (attachment.seq, attachment.seq)}
+                        )
                 event = Event.build(
                     payload, session_id=session_id, seq=seq, actor=actor, causation_id=causation_id
                 )

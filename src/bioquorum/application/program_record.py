@@ -7,7 +7,7 @@ from zipfile import ZIP_STORED, ZipFile
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from bioquorum.application import materials, programs, verify
+from bioquorum.application import hypotheses, materials, programs, verify
 from bioquorum.application.controls import ConflictError, ResearchControls, is_archived
 from bioquorum.application.program_lineage import review_state
 from bioquorum.application.project_tools import invoke_project
@@ -180,6 +180,7 @@ def _handoff(controls: ResearchControls, pid: str, events: list[ev.Event]) -> di
         ),
         "gaps": _gaps(events),
         "materials": [{**m, "event_id": m["id"]} for m in materials.catalog(controls, pid)],
+        "hypotheses": hypotheses.history(controls, events),
         "decisions": decision_versions(events, set(outstanding) | set(replacements)),
     }
 
@@ -264,6 +265,7 @@ _FIELDS = {
     "coverage_updated": ("assignments",),
     "claim_extracted": ("claim_id", "text", "kind", "source_event_id", "refs"),
     "claim_status_changed": ("claim_id", "from_status", "to_status", "trigger"),
+    "hypothesis_ranking_recorded": ("hypothesis_id", "round", "edit"),
     "decision_recorded": ("text", "claims", "decision_id"),
     "decision_revised": ("text", "claims", "decision_id", "prior_revision"),
     "institutional_revision_imported": ("metadata", "prior_version_id", "ref", "input_path"),

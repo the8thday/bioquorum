@@ -44,6 +44,7 @@ jobs:
       - run: BQ_TEST_FIRST_RUN=1 npm test --prefix tests/e2e
       - run: BQ_TEST_UPLOAD=1 npm test --prefix tests/e2e
       - run: BQ_TEST_VIEWERS=1 npm test --prefix tests/e2e
+      - run: BQ_TEST_HYPOTHESES=1 npm test --prefix tests/e2e
       - run: BQ_TEST_COMPARISONS=1 npm test --prefix tests/e2e
       - run: BQ_TEST_INSTITUTIONAL=1 npm test --prefix tests/e2e
       - run: BQ_TEST_MATERIALS=1 npm test --prefix tests/e2e

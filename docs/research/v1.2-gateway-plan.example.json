@@ -1,0 +1,13 @@
+{
+  "source": "lims",
+  "source_project": "STUDY-01",
+  "sample": "S-001",
+  "record": "M-001",
+  "revisions": [
+    {"revision": "r1", "expected": "snapshot"},
+    {"revision": "r2", "expected": "snapshot"},
+    {"revision": "r3", "expected": "withdrawn"}
+  ],
+  "min_pages": 2,
+  "empty_sample": "ABSENT"
+}

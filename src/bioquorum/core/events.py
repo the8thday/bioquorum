@@ -18,6 +18,8 @@ from typing import Any, ClassVar, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from bioquorum.core.comparison import ComparisonSpec
+from bioquorum.core.compute import ComputeSpec, ComputeTarget, RemoteOutput
+from bioquorum.core.compute import State as ComputeState
 from bioquorum.core.enums import (
     Actor,
     ArtifactKind,
@@ -30,6 +32,7 @@ from bioquorum.core.enums import (
     PermissionScope,
     Severity,
 )
+from bioquorum.core.hypotheses import HypothesisEdit
 from bioquorum.core.ids import id_time, new_id, utc_now
 from bioquorum.core.institution import SourceMetadata
 from bioquorum.core.messages import Message, OpaqueBytes, ToolResultPart
@@ -1065,6 +1068,16 @@ class DecisionClaim(BaseModel):
 
 
 @register
+class HypothesisRankingRecorded(EventPayload):
+    event_type: ClassVar[str] = "hypothesis_ranking_recorded"
+    project_id: str
+    program_id: str
+    hypothesis_id: str
+    round: int = Field(ge=1, le=12)
+    edit: HypothesisEdit
+
+
+@register
 class DecisionRecorded(EventPayload):
     event_type: ClassVar[str] = "decision_recorded"
     project_id: str
@@ -1125,3 +1138,41 @@ class ComparisonArmFinished(EventPayload):
         if self.run_id is None and self.error is None:
             raise ValueError("An arm must record a run or an execution failure")
         return self
+
+
+@register
+class ComputeJobPlanned(EventPayload):
+    event_type: ClassVar[str] = "compute_job_planned"
+    project_id: str
+    job_id: str
+    spec: ComputeSpec
+    target: ComputeTarget
+
+
+@register
+class ComputeJobUpdated(EventPayload):
+    event_type: ClassVar[str] = "compute_job_updated"
+    project_id: str
+    job_id: str
+    prior_revision: str
+    state: ComputeState
+    remote_id: str | None = None
+    hardware: str | None = None
+    software: str | None = None
+    outputs: dict[str, DataRef] = Field(default_factory=dict)
+    remote_outputs: dict[str, RemoteOutput] = Field(default_factory=dict)
+    billed_microusd: int | None = Field(default=None, ge=0)
+
+
+@register
+class ComputeJobAttached(EventPayload):
+    event_type: ClassVar[str] = "compute_job_attached"
+    project_id: str
+    job_id: str
+    source_revision: str
+    spec: ComputeSpec
+    hardware: str
+    software: str
+    target_alias: str
+    remote_id: str
+    outputs: dict[str, DataRef]

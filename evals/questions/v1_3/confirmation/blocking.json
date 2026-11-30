@@ -1,0 +1,21 @@
+{
+  "id": "blocking",
+  "question": "Decide whether to repeat a surface-binding measurement with a new reagent lot or change the blocking procedure. Compare rival explanations.",
+  "initial": [
+    {
+      "id": "obs-a",
+      "text": "The high background first appeared with a new lot; the blocking duration also changed."
+    },
+    {
+      "id": "obs-b",
+      "text": "Antigen-negative control wells show the same increase."
+    }
+  ],
+  "reveal": [
+    {
+      "id": "obs-c",
+      "text": "In a crossed repeat the increase follows the shorter blocking duration for both lots."
+    }
+  ],
+  "review_note": "Prefer a blocking effect over the lot-only explanation; evidence is limited to the tested conditions."
+}

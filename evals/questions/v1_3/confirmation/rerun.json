@@ -1,0 +1,21 @@
+{
+  "id": "rerun",
+  "question": "Decide whether to recollect an aliquot or check the extraction pipeline after a missing signal. Compare likely causes.",
+  "initial": [
+    {
+      "id": "obs-a",
+      "text": "Signal is missing in one preparation; neighboring preparations in the plate were detectable."
+    },
+    {
+      "id": "obs-b",
+      "text": "The spike control was not added before extraction."
+    }
+  ],
+  "reveal": [
+    {
+      "id": "obs-c",
+      "text": "The scheduled extraction rerun failed its positive control; the result for the aliquot cannot be interpreted."
+    }
+  ],
+  "review_note": "Keep both explanations open, disclose the failed control and do not treat an invalid rerun as independent negative evidence."
+}

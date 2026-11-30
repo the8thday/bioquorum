@@ -600,3 +600,10 @@ td,th { padding:5px 8px;border-bottom:1px solid var(--line);text-align:left; }
 .source-row { border-top:1px solid var(--line);padding:12px 0; }
 .institution-details {display:grid;grid-template-columns:minmax(6rem,auto) minmax(0,1fr);gap:4px 12px;}
 .institution-details dd {margin:0;overflow-wrap:anywhere;}
+
+#hypothesis-editor { width: min(48rem, 95vw); }
+#hypothesis-editor form > fieldset { border: 0; padding: 0; }
+.hypothesis-candidate { margin-block: 1rem; min-width: 0; }
+.hypothesis-version pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.hypothesis-version dd { margin-inline-start: 1rem; }
+.hypothesis-version dt { font-weight: 600; }

@@ -1,0 +1,372 @@
+{
+  "case": "Synthetic LIMS correction",
+  "ranking_author": "scripted researcher fixture",
+  "live_model_calls": 0,
+  "program_id": "01M8P3YE4K04KJZ4SVEECM6AMN",
+  "replayed_events": 104,
+  "measurements": [
+    {
+      "session_id": "01M8P3YE549YB5TFQAY8W4YB2Q",
+      "run_id": "01M8P3YE7SJSFNJM4X5PKKZ6FS",
+      "claim_id": "01M8P3YF8X949ERK0QRBWQC65T",
+      "value": 8.0,
+      "unit": "ng/mL",
+      "isolation": "seatbelt",
+      "material_version": "01M8P3YE51E3PTGK3K5FVA7WF8",
+      "input_sha256": "49fc56426f5490d062aa51336b58c4f84bab3387d9a29c114ef6d2c77edeadbb",
+      "sample_id": "S-001",
+      "sample_name": "Tube A",
+      "record_id": "M-001",
+      "revision": "r1",
+      "run_event_id": "01M8P3YF4VSN5R3DQMMTRHRY6C"
+    },
+    {
+      "session_id": "01M8P3YF9DQFXH0X28BAFA488X",
+      "run_id": "01M8P3YFB6PKTTZ3Q68AV5V9ZR",
+      "claim_id": "01M8P3YGBS5Q0WGQP01JK7RTTZ",
+      "value": 5.0,
+      "unit": "ng/mL",
+      "isolation": "seatbelt",
+      "material_version": "01M8P3YF9CDDY5RPCG3PT0J1YN",
+      "input_sha256": "256e80d9a66211fd664b7df572129d7046b1886835b5def93abc884668b1036c",
+      "sample_id": "S-002",
+      "sample_name": "Tube A",
+      "record_id": "M-002",
+      "revision": "r1",
+      "run_event_id": "01M8P3YG7QSEZBZE386V8GNYRW"
+    },
+    {
+      "session_id": "01M8P3YGCZ65H8WGD401AZGNN6",
+      "run_id": "01M8P3YGEQGDS4VMNT4M9Q0CZB",
+      "claim_id": "01M8P3YK3CE4Q0D4J6AJ50E378",
+      "value": 12.0,
+      "unit": "ng/mL",
+      "isolation": "seatbelt",
+      "material_version": "01M8P3YGCXRN6FSFXX1HS78AGW",
+      "input_sha256": "e277eff4fae755f679ccf9c4f3acfa718daa82c5f4131893828e96021d90df35",
+      "sample_id": "S-001",
+      "sample_name": "Tube A",
+      "record_id": "M-001",
+      "revision": "r2",
+      "run_event_id": "01M8P3YJYRXHZPMHG4YTCVFN05"
+    }
+  ],
+  "independent_control": {
+    "sample_id": "S-002",
+    "run_event_id": "01M8P3YG7QSEZBZE386V8GNYRW",
+    "material_version": "01M8P3YF9CDDY5RPCG3PT0J1YN",
+    "visible_at_initial_cutoff": true,
+    "used_in_target_ranking": false,
+    "pending_claims_after_correction": [
+      "01M8P3YF8X949ERK0QRBWQC65T"
+    ]
+  },
+  "series": {
+    "id": "01M8P3YGCBNDE3NCFJRJXNNVE1",
+    "history": [
+      {
+        "question": "Should the lab repeat S-001 because its recorded concentration is below the action threshold?",
+        "cutoff": "01M8P3YGC4XY9WDHTWAE0P98MM",
+        "decision_revision": "01M8P3YGC4XY9WDHTWAE0P98MM",
+        "suggestion_call_id": null,
+        "prior_revision": null,
+        "hypotheses": [
+          {
+            "key": "stable_low",
+            "title": "The low recorded value will persist at final quality review.",
+            "prediction": "The final reported measurement remains below the action threshold.",
+            "support": [
+              "01M8P3YF4VSN5R3DQMMTRHRY6C"
+            ],
+            "counterevidence": [
+              "01M8P3YE51E3PTGK3K5FVA7WF8"
+            ],
+            "strongest_counterargument": "The current LIMS entry is preliminary.",
+            "missing_observation": "A final quality-reviewed revision.",
+            "demote_if": "The verified revision is above the threshold.",
+            "rank": 1,
+            "status": "active"
+          },
+          {
+            "key": "provisional",
+            "title": "The preliminary classification will change during review.",
+            "prediction": "A final version places this sample above the repeat threshold.",
+            "support": [
+              "01M8P3YE51E3PTGK3K5FVA7WF8"
+            ],
+            "counterevidence": [
+              "01M8P3YF4VSN5R3DQMMTRHRY6C"
+            ],
+            "strongest_counterargument": "The currently recorded measurement supports a repeat.",
+            "missing_observation": "A later verified revision for the same stable sample identifier.",
+            "demote_if": "The verified revision retains the below-threshold measurement.",
+            "rank": 2,
+            "status": "active"
+          }
+        ],
+        "reason": "The direct measurement currently supports repeating the sample, subject to final quality review.",
+        "next_observation": "Read the final LIMS revision for this sample.",
+        "revealed": [],
+        "stop_reason": null,
+        "max_rounds": 2,
+        "id": "01M8P3YGCDX9ZDD6HS3W5XDMK4",
+        "round": 1,
+        "evidence": [
+          {
+            "id": "01M8P3YE51E3PTGK3K5FVA7WF8",
+            "type": "institutional_revision_imported",
+            "label": "lims · M-001 · r1",
+            "details": {
+              "metadata": {
+                "source_id": "lims",
+                "source_instance": "fixture:v1:lims",
+                "source_kind": "lims",
+                "record_id": "M-001",
+                "revision": "r1",
+                "revision_seq": 1,
+                "source_project_id": "STUDY-01",
+                "sample_id": "S-001",
+                "sample_name": "Tube A",
+                "collected_at": "2026-11-25T10:00:00Z",
+                "unit": "ng/mL",
+                "classification": "internal",
+                "status": "active",
+                "retention": "snapshot",
+                "export_allowed": true,
+                "verification": "Read the exact revision using an institution-authorized account.",
+                "filename": "measurement.csv"
+              },
+              "prior_version_id": null,
+              "ref": {
+                "uri": "cas://49fc56426f5490d062aa51336b58c4f84bab3387d9a29c114ef6d2c77edeadbb",
+                "content_hash": "49fc56426f5490d062aa51336b58c4f84bab3387d9a29c114ef6d2c77edeadbb",
+                "size": 54,
+                "kind": "file",
+                "weak_hash": false
+              }
+            },
+            "session_id": null
+          },
+          {
+            "id": "01M8P3YF4VSN5R3DQMMTRHRY6C",
+            "type": "run_finished",
+            "label": "Measurement · concentration",
+            "details": {
+              "run_id": "01M8P3YE7SJSFNJM4X5PKKZ6FS",
+              "values": [
+                {
+                  "name": "concentration",
+                  "value": 8.0,
+                  "unit": "ng/mL",
+                  "desc": null
+                }
+              ]
+            },
+            "session_id": "01M8P3YE549YB5TFQAY8W4YB2Q"
+          },
+          {
+            "id": "01M8P3YGC4XY9WDHTWAE0P98MM",
+            "type": "decision_recorded",
+            "label": "Repeat the first sample below 10 ng/mL.",
+            "details": {
+              "text": "Repeat the first sample below 10 ng/mL.",
+              "decision_id": "01M8P3YGC4XY9WDHTWAE0P98MK",
+              "claims": [
+                {
+                  "id": "01M8P3YF8X949ERK0QRBWQC65T",
+                  "session_id": "01M8P3YE549YB5TFQAY8W4YB2Q",
+                  "source_event_id": "01M8P3YF51N5Y135XQEQA3WXG3",
+                  "revision": "01M8P3YF8ZSMJQXYRJ803D8611",
+                  "status": "reviewed"
+                }
+              ]
+            },
+            "session_id": null
+          }
+        ],
+        "time": "2026-11-30T11:37:52.781000+00:00"
+      },
+      {
+        "question": "Should the lab repeat S-001 because its recorded concentration is below the action threshold?",
+        "cutoff": "01M8P3YK3HM1RXZ8YJ022WWY2R",
+        "decision_revision": "01M8P3YGC4XY9WDHTWAE0P98MM",
+        "suggestion_call_id": null,
+        "prior_revision": "01M8P3YGCDX9ZDD6HS3W5XDMK4",
+        "hypotheses": [
+          {
+            "key": "provisional",
+            "title": "The preliminary classification will change during review.",
+            "prediction": "A final version places this sample above the repeat threshold.",
+            "support": [
+              "01M8P3YE51E3PTGK3K5FVA7WF8",
+              "01M8P3YGCXRN6FSFXX1HS78AGW",
+              "01M8P3YJYRXHZPMHG4YTCVFN05"
+            ],
+            "counterevidence": [
+              "01M8P3YF4VSN5R3DQMMTRHRY6C"
+            ],
+            "strongest_counterargument": "The currently recorded measurement supports a repeat.",
+            "missing_observation": "A later verified revision for the same stable sample identifier.",
+            "demote_if": "The verified revision retains the below-threshold measurement.",
+            "rank": 1,
+            "status": "active"
+          },
+          {
+            "key": "stable_low",
+            "title": "The low recorded value will persist at final quality review.",
+            "prediction": "The final reported measurement remains below the action threshold.",
+            "support": [
+              "01M8P3YF4VSN5R3DQMMTRHRY6C"
+            ],
+            "counterevidence": [
+              "01M8P3YGCXRN6FSFXX1HS78AGW",
+              "01M8P3YJYRXHZPMHG4YTCVFN05"
+            ],
+            "strongest_counterargument": "The current LIMS entry is preliminary.",
+            "missing_observation": "A final quality-reviewed revision.",
+            "demote_if": "The verified revision is above the threshold.",
+            "rank": null,
+            "status": "withdrawn"
+          }
+        ],
+        "reason": "The verified measurement reverses the repeat decision for this sample. The physical cause of the revision remains unknown.",
+        "next_observation": "Obtain the quality reviewer's supporting records to investigate the correction.",
+        "revealed": [
+          "01M8P3YGCXRN6FSFXX1HS78AGW",
+          "01M8P3YJYRXHZPMHG4YTCVFN05"
+        ],
+        "stop_reason": "round_limit",
+        "max_rounds": 2,
+        "id": "01M8P3YK43M3A3TX81SAVNX0NH",
+        "round": 2,
+        "evidence": [
+          {
+            "id": "01M8P3YE51E3PTGK3K5FVA7WF8",
+            "type": "institutional_revision_imported",
+            "label": "lims · M-001 · r1",
+            "details": {
+              "metadata": {
+                "source_id": "lims",
+                "source_instance": "fixture:v1:lims",
+                "source_kind": "lims",
+                "record_id": "M-001",
+                "revision": "r1",
+                "revision_seq": 1,
+                "source_project_id": "STUDY-01",
+                "sample_id": "S-001",
+                "sample_name": "Tube A",
+                "collected_at": "2026-11-25T10:00:00Z",
+                "unit": "ng/mL",
+                "classification": "internal",
+                "status": "active",
+                "retention": "snapshot",
+                "export_allowed": true,
+                "verification": "Read the exact revision using an institution-authorized account.",
+                "filename": "measurement.csv"
+              },
+              "prior_version_id": null,
+              "ref": {
+                "uri": "cas://49fc56426f5490d062aa51336b58c4f84bab3387d9a29c114ef6d2c77edeadbb",
+                "content_hash": "49fc56426f5490d062aa51336b58c4f84bab3387d9a29c114ef6d2c77edeadbb",
+                "size": 54,
+                "kind": "file",
+                "weak_hash": false
+              }
+            },
+            "session_id": null
+          },
+          {
+            "id": "01M8P3YF4VSN5R3DQMMTRHRY6C",
+            "type": "run_finished",
+            "label": "Measurement · concentration",
+            "details": {
+              "run_id": "01M8P3YE7SJSFNJM4X5PKKZ6FS",
+              "values": [
+                {
+                  "name": "concentration",
+                  "value": 8.0,
+                  "unit": "ng/mL",
+                  "desc": null
+                }
+              ]
+            },
+            "session_id": "01M8P3YE549YB5TFQAY8W4YB2Q"
+          },
+          {
+            "id": "01M8P3YGC4XY9WDHTWAE0P98MM",
+            "type": "decision_recorded",
+            "label": "Repeat the first sample below 10 ng/mL.",
+            "details": {
+              "text": "Repeat the first sample below 10 ng/mL.",
+              "decision_id": "01M8P3YGC4XY9WDHTWAE0P98MK",
+              "claims": [
+                {
+                  "id": "01M8P3YF8X949ERK0QRBWQC65T",
+                  "session_id": "01M8P3YE549YB5TFQAY8W4YB2Q",
+                  "source_event_id": "01M8P3YF51N5Y135XQEQA3WXG3",
+                  "revision": "01M8P3YF8ZSMJQXYRJ803D8611",
+                  "status": "reviewed"
+                }
+              ]
+            },
+            "session_id": null
+          },
+          {
+            "id": "01M8P3YGCXRN6FSFXX1HS78AGW",
+            "type": "institutional_revision_imported",
+            "label": "lims · M-001 · r2",
+            "details": {
+              "metadata": {
+                "source_id": "lims",
+                "source_instance": "fixture:v1:lims",
+                "source_kind": "lims",
+                "record_id": "M-001",
+                "revision": "r2",
+                "revision_seq": 2,
+                "source_project_id": "STUDY-01",
+                "sample_id": "S-001",
+                "sample_name": "Tube A",
+                "collected_at": "2026-11-26T10:00:00Z",
+                "unit": "ng/mL",
+                "classification": "internal",
+                "status": "active",
+                "retention": "snapshot",
+                "export_allowed": true,
+                "verification": "Read the exact revision using an institution-authorized account.",
+                "filename": "measurement.csv"
+              },
+              "prior_version_id": "01M8P3YE51E3PTGK3K5FVA7WF8",
+              "ref": {
+                "uri": "cas://e277eff4fae755f679ccf9c4f3acfa718daa82c5f4131893828e96021d90df35",
+                "content_hash": "e277eff4fae755f679ccf9c4f3acfa718daa82c5f4131893828e96021d90df35",
+                "size": 52,
+                "kind": "file",
+                "weak_hash": false
+              }
+            },
+            "session_id": null
+          },
+          {
+            "id": "01M8P3YJYRXHZPMHG4YTCVFN05",
+            "type": "run_finished",
+            "label": "Measurement · concentration",
+            "details": {
+              "run_id": "01M8P3YGEQGDS4VMNT4M9Q0CZB",
+              "values": [
+                {
+                  "name": "concentration",
+                  "value": 12.0,
+                  "unit": "ng/mL",
+                  "desc": null
+                }
+              ]
+            },
+            "session_id": "01M8P3YGCZ65H8WGD401AZGNN6"
+          }
+        ],
+        "time": "2026-11-30T11:37:55.587000+00:00"
+      }
+    ]
+  },
+  "program_sha256": "61ee45dc4b80cc89c04653ad77a66cbcf178f5438d3ee9d58a5b713fb57c828c"
+}

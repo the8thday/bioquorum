@@ -1,0 +1,23 @@
+{
+  "requested_mode": "fixture",
+  "observed_mode": "fixture",
+  "source_kind": "lims",
+  "checks": {
+    "acceptance_project": "passed",
+    "source_configuration": "passed",
+    "selected_records": "passed",
+    "pagination": "passed",
+    "empty_lookup": "passed",
+    "expected_denial": "not_tested",
+    "import_revisions": "passed",
+    "repeat_import": "passed",
+    "material_history": "passed",
+    "correction": "passed",
+    "withdrawal": "passed",
+    "reference_only": "not_tested",
+    "local_export": "passed",
+    "institutional_revocation": "not_tested",
+    "recipient_approval": "not_tested"
+  },
+  "institutional_signoff": "pending"
+}

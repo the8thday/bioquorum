@@ -82,6 +82,7 @@ def _event_row(event: ev.Event) -> dict | None:
         | ev.RerunFinished
         | ev.ReplicationFinished
         | ev.LiteratureFinished
+        | ev.ComputeJobAttached
         | ev.LineageObserved,
     ):
         return None
@@ -208,6 +209,20 @@ class SessionBundle:
         blobs: dict[str, DataRef] = {}
         bundle_id = new_id()
         cas = ctx.require_cas()
+        for event in event_log:
+            if event.type == ev.ComputeJobAttached.event_type:
+                attachment = ev.ComputeJobAttached.model_validate(event.payload)
+                for digest in attachment.spec.inputs.values():
+                    source_path = cas.verified_path(digest)
+                    blobs[digest] = DataRef(
+                        uri=cas.uri(digest), content_hash=digest, size=source_path.stat().st_size
+                    )
+                limitations.append(
+                    {
+                        "job_id": attachment.job_id,
+                        "reason": "External structure prediction. GPU replay and numerical tolerance were not tested by this session bundle.",
+                    }
+                )
         directory.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix="bq-export-", dir=directory) as tmp:
             root = Path(tmp)
@@ -308,6 +323,7 @@ class SessionBundle:
             if (
                 program_members is None
                 and not selected
+                and not any(e.type == "compute_job_attached" for e in event_log)
                 and not sources
                 and not limitations
                 and not claims

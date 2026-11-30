@@ -178,6 +178,8 @@ Event(
 | 项目设置与连接器检查 | `project_settings_changed`, `connector_checked` |
 | 更正与复核 | `claim_review_flagged`, `claim_review_cleared`, `recompute_started`, `recompute_finished` |
 | 研究决定与导出 | `decision_recorded`, `decision_revised`, `program_bundle_exported` |
+| 外部计算作业 | `compute_job_planned`, `compute_job_updated`, `compute_job_attached` |
+| 竞争假设与修订 | `hypothesis_ranking_recorded` |
 | 研究线 | `program_created`, `program_updated`, `session_attached` |
 | 机构材料修订 | `institutional_revision_imported` |
 | 材料版本 | `material_registered`, `material_superseded`, `material_withdrawn` |
@@ -599,3 +601,5 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 | 056 | [1.0 后的交付顺序与评测方法](adr/056-post-v1-priorities.md) |
 | 057 | [固定方法比较与运行证据](adr/057-method-comparisons.md) |
 | 058 | [机构来源的只读许可与材料修订](adr/058-institutional-sources.md) |
+| 059 | [冻结证据与假设修订](adr/059-hypothesis-revisions.md) |
+| 060 | [外部计算作业与支出预留](adr/060-compute-jobs.md) |

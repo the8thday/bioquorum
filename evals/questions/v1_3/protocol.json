@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "worker": "openai:gpt-6.2-sol",
+  "review": "independent human, concealed arm identity",
+  "generation": "Pin the same worker with no tools and no fallback. In one fresh context the baseline sees the frozen initial packet plus the disclosed observation once. In two fresh contexts the mechanism sees the initial packet first, then that answer and the same disclosed observation. Both final answers see the same source material.",
+  "primary": "Blinded comparative fit of final hypothesis rankings to the disclosed result; ties and insufficient evidence are reportable outcomes. Record an outcome for every pair, including incomplete pairs.",
+  "secondary": ["falsifiable prediction per competing explanation", "supplied counterevidence omissions", "resolvable evidence references", "uncertainty retained", "model calls", "input and output tokens", "latency and known dollar cost"],
+  "split": {"development": ["calibration"], "confirmation": ["blocking", "uninformative", "rerun"]},
+  "budget": {"max_calls_per_case": 3, "max_output_tokens_per_call": 1800, "timeout_seconds_per_call": 120, "current_authorized_usd": 0},
+  "reporting": "One case per file. Keep separate development and confirmation reports; never pool simulated responses with live scores. Baseline has no prereveal answer. Keep reviewer packet separate from mapping and raw outputs. No mechanism recommendation without held-out evidence.",
+  "funding": "Live generation requires separate author approval, a declared funding cap and a known upper-bound quote for each call. A substituted model starts a different protocol."
+}

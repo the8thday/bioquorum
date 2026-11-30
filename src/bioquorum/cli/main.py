@@ -17,6 +17,7 @@ from bioquorum import __version__
 from bioquorum.application import programs
 from bioquorum.application import workspace as wsp
 from bioquorum.application.controls import ResearchControls
+from bioquorum.cli.compute import app as compute_app
 from bioquorum.core.enums import Classification, ModelRole, PermissionClass
 from bioquorum.mcp.replay import Cassette, record
 from bioquorum.mcp.server import build_server, serve_stdio
@@ -37,6 +38,7 @@ db_app = typer.Typer(help="Event store maintenance.")
 project_app = typer.Typer(help="Create and inspect a project in the current directory.")
 program_app = typer.Typer(help="List and inspect research programs.")
 app.add_typer(program_app, name="program")
+app.add_typer(compute_app, name="compute")
 mcp_app = typer.Typer(help="Serve BioQuorum tools over MCP.")
 app.add_typer(db_app, name="db")
 app.add_typer(project_app, name="project")

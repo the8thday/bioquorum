@@ -116,6 +116,7 @@ class AgentOptions:
     evidence_skills: bool = False
     domain_skills: bool = False
     first_pass: bool = False
+    hypothesis_assistance: bool = False
     coverage: bool = False
     vision: bool = False
 
@@ -307,6 +308,7 @@ class Workspace:
             "evidence_skills",
             "domain_skills",
             "first_pass",
+            "hypothesis_assistance",
             "coverage",
             "references",
             "vision",
@@ -370,6 +372,8 @@ class Workspace:
             evidence_skills=cfg.get("evidence_skills", False),
             domain_skills=self.profile_name != "minimal" and cfg.get("domain_skills", False),
             first_pass=cfg.get("first_pass", False),
+            hypothesis_assistance=self.profile_name != "minimal"
+            and cfg.get("hypothesis_assistance", False),
             coverage=cfg.get("coverage", False),
             references=cfg.get("references", False),
             vision=cfg.get("vision", False),

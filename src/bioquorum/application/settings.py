@@ -44,6 +44,7 @@ FLAGS = (
     "evidence_skills",
     "domain_skills",
     "first_pass",
+    "hypothesis_assistance",
     "coverage",
     "references",
 )
@@ -289,14 +290,16 @@ def _validate(ws: Workspace, patch: dict[str, dict[str, Any]]) -> dict:
     if "permissions" in patch:
         permissions = patch["permissions"]
         pairs = [[g.permission.value, g.target] for g in _grants(ws)]
-        # The UI submits a replacement for the visible permissions. Preserve old source
-        # revocations when their source is disabled, outside clearance, or misconfigured.
+        # The UI only edits visible grants. Preserve revocations for disabled sources
+        # and compute targets administered outside the project.
         hidden = [
             entry
             for entry in ws.config.get("permissions", {}).get("revoked", [])
             if len(entry) == 2
-            and entry[0] == "connector"
-            and entry[1].startswith("institution:")
+            and (
+                (entry[0] == "connector" and entry[1].startswith("institution:"))
+                or (entry[0] in ("execute", "network") and entry[1].startswith("compute:"))
+            )
             and entry not in pairs
         ]
         if (
@@ -333,8 +336,11 @@ def save(controls: ResearchControls, edit: SettingsEdit) -> dict:
                 raise ValueError("Choose either a preset or custom switches")
             if preset:
                 patch["agent"] = {**preset, "subtasks": False, "specialists": False}
+                if ws.config.get("agent", {}).get("hypothesis_assistance"):
+                    patch["agent"]["hypothesis_assistance"] = False
         elif ws.profile_name != "custom" and patch.get("agent", {}).keys() & (
-            profile_settings(ws.profile_name).keys() | {"subtasks", "specialists"}
+            profile_settings(ws.profile_name).keys()
+            | {"subtasks", "specialists", "hypothesis_assistance"}
         ):
             patch["profile"] = {"name": "custom"}
         if set(patch) == {"connection"}:

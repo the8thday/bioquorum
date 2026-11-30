@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { Hypotheses } from "./Hypotheses";
 import { Dialog } from "./Dialog";
 import { errorMessage, request, sessionPath } from "./api";
 import { useProjectRead } from "./useProjectRead";
@@ -148,6 +149,7 @@ export function ProgramOverview({base,openSession}:{base:string;openSession:(sid
       {!data.decisions.length && <p className="muted">No decisions recorded.</p>}
       {data.decisions.map(d=><DecisionEntry key={d.id} decision={d} showRecord={setEntry} revise={editable ? ()=>setEdit(d):undefined}/>)}
     </section>
+    <Hypotheses key={base} program={base} editable={editable}/>
     <section><h3>Materials</h3>{!data.materials.length && <p className="muted">No materials registered.</p>}
       <ul>{data.materials.map(m=><li key={m.id}><button className="record-origin" onClick={()=>setEntry(m.id)}>{m.name} · v{m.version}</button> <small>{m.status}</small></li>)}</ul>
     </section>

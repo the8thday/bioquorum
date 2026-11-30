@@ -35,6 +35,7 @@ const mechanisms = [
   ["coverage","Evidence coverage","Record subquestions, actual searches and remaining gaps.","v08-profile"],
   ["domain_skills","Domain workflow skills","Load omics, literature, sequence, structure and chemistry guidance on demand.","v11-domain-skills"],
   ["evidence_skills","Evidence category skills","Suggest evidence types and sources for the three research scenarios.","v08-profile"],
+  ["hypothesis_assistance","Model-assisted predictions","Draft competing predictions from the selected evidence in a research line.","v1.3-hypothesis-eval"],
   ["first_pass","First-pass judgment","Record a judgment, counterevidence, disagreement and next step.","v08-profile"],
   ["vision","Figure inspection","Let a compatible model inspect recorded images.","v05-target-expansion"],
   ["plan_default","Request plan approval by default","Start new questions with the plan approval option selected.","v03-plan-gate"],
@@ -61,7 +62,7 @@ export function SettingsDialog({initialSection, quick = false, modelsFirst = fal
   function update(section: string, key: string, value: unknown) {
     setPatch(old => {
       const preset = String(old.profile?.name ?? data?.profile.name);
-      if (section === "agent" && preset !== "custom" && (key in (data?.profile.presets.minimal ?? {}) || ["domain_skills","subtasks","specialists"].includes(key))) {
+      if (section === "agent" && preset !== "custom" && (key in (data?.profile.presets.minimal ?? {}) || ["domain_skills","subtasks","specialists","hypothesis_assistance"].includes(key))) {
         return {...old,profile:{name:"custom"},agent:{...data?.profile.presets[preset],...old.agent,[key]:value}};
       }
       return {...old, [section]: {...old[section], [key]: value}};
@@ -69,7 +70,7 @@ export function SettingsDialog({initialSection, quick = false, modelsFirst = fal
     setMessage("");
   }
   function agentValue(key: string) {
-    if (patch.profile?.name && patch.profile.name !== "custom" && ["domain_skills","subtasks","specialists"].includes(key)) return false;
+    if (patch.profile?.name && patch.profile.name !== "custom" && ["domain_skills","subtasks","specialists","hypothesis_assistance"].includes(key)) return false;
     return Object.hasOwn(patch.agent ?? {}, key) ? patch.agent[key] : (data?.profile.presets[String(patch.profile?.name)]?.[key] ?? data?.agent[key]);
   }
   function numeric(key: string, label: string) {

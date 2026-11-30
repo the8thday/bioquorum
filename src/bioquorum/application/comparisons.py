@@ -21,6 +21,8 @@ def _arm_row(
     arm: int,
     opening: ev.Event | None,
     finished: ev.ComparisonArmFinished | None,
+    *,
+    history: list[ev.Event] | None = None,
 ) -> dict:
     spec, source = plan.spec, plan.source
     variant = spec.variants[arm - 1] if arm else None
@@ -51,17 +53,18 @@ def _arm_row(
         return row
     started = ev.ComparisonArmStarted.model_validate(opening.payload)
     row.update(status="running", session_id=started.session_id, attempt_id=started.attempt_id)
-    history = store.read(
-        started.session_id,
-        types=(
-            "tool_call_requested",
-            "run_started",
-            "run_finished",
-            "run_failed",
-            "run_cancelled",
-            "run_timed_out",
-        ),
-    )
+    if history is None:
+        history = store.read(
+            started.session_id,
+            types=(
+                "tool_call_requested",
+                "run_started",
+                "run_finished",
+                "run_failed",
+                "run_cancelled",
+                "run_timed_out",
+            ),
+        )
     requests = {
         event.id
         for event in history
@@ -171,6 +174,81 @@ def _arm_row(
     return row
 
 
+def frozen_arm_evidence(
+    store: EventStore, events: list[ev.Event], sources: dict[str, dict]
+) -> None:
+    """Expose only outcomes and child measurements available when each arm was closed."""
+    from bioquorum.storage.hypotheses import child_history_before
+
+    plans: dict[str, tuple[ev.ComparisonPlanned, ev.Event, int | float | None]] = {}
+    openings: dict[str, ev.Event] = {}
+    baseline: dict[str, dict] = {}
+    values: dict[tuple[str, str], int | float] = {}
+    for event in events:
+        payload = event.payload
+        if event.type == "run_finished":
+            for item in payload["values"]:
+                if type(item["value"]) in (int, float):
+                    values[(payload["run_id"], item["name"])] = item["value"]
+        elif event.type == "comparison_planned":
+            plan = ev.ComparisonPlanned.model_validate(payload)
+            plans[plan.comparison_id] = (
+                plan,
+                event,
+                values.get((plan.spec.run_id, plan.spec.metric)),
+            )
+        elif event.type == "comparison_arm_started":
+            openings[payload["attempt_id"]] = event
+        elif event.type == "comparison_arm_finished" and event.id in sources:
+            finished = ev.ComparisonArmFinished.model_validate(payload)
+            info = plans.get(finished.comparison_id)
+            opening = openings.get(finished.attempt_id)
+            details = sources[event.id]["details"]
+            if not info or not opening:
+                details.update(
+                    status="unavailable", reason="The frozen plan or child session is missing."
+                )
+                continue
+            plan, planned, original = info
+            child = opening.payload["session_id"]
+            prefix = child_history_before(store.db, child, event.id)
+            row = _arm_row(store, plan, finished.arm, opening, finished, history=prefix)
+            if original is not None:
+                rows: list[dict] = [
+                    {"status": "unavailable"} for _ in range(len(plan.spec.variants) + 1)
+                ]
+                rows[0] = dict(baseline.get(plan.comparison_id, rows[0]))
+                rows[finished.arm] = row
+                _interpret(plan.spec, rows, original)
+            elif row["status"] in ("measured", "baseline"):
+                row.update(
+                    status="unavailable",
+                    reason="The original measurement was outside the frozen evidence window.",
+                )
+            if finished.arm == 0:
+                baseline[plan.comparison_id] = row
+            details.update(
+                plan_event_id=planned.id,
+                run_session_id=child,
+                metric=plan.spec.metric,
+                label=row["label"],
+                status=row["status"],
+                reason=row["reason"],
+                value=row["value"],
+                unit=row["unit"],
+            )
+            terminal = next(
+                (
+                    e
+                    for e in prefix
+                    if e.type == "run_finished" and e.payload["run_id"] == row["run_id"]
+                ),
+                None,
+            )
+            if terminal:
+                details["run_event_id"] = terminal.id
+
+
 def _interpret(spec: ComparisonSpec, rows: list[dict], original: int | float) -> None:
     base = rows[0]
     if base["status"] == "baseline" and base["decision"] != spec.decision(original):
@@ -214,7 +292,7 @@ def _interpret(spec: ComparisonSpec, rows: list[dict], original: int | float) ->
             )
 
 
-def _claim_text(history: list[ev.Event], claim: ev.ClaimExtracted) -> str:
+def claim_evidence(history: list[ev.Event], claim: ev.ClaimExtracted) -> Evidence:
     """Use the answer-time source aliases and only the value references this claim earned."""
     prefix = []
     wanted = {(ref.run_id, ref.name) for ref in claim.refs if isinstance(ref, ValueRef)}
@@ -234,7 +312,7 @@ def _claim_text(history: list[ev.Event], claim: ev.ClaimExtracted) -> str:
         evidence.sources = [
             source for source in Evidence.from_events(prefix).sources if source.call_id in quotes
         ]
-    return render(claim.text, evidence)
+    return evidence
 
 
 def _record(store: EventStore, sid: str, history: list[ev.Event], event: ev.Event) -> dict:
@@ -314,7 +392,7 @@ def _record(store: EventStore, sid: str, history: list[ev.Event], event: ev.Even
         source_session_id=sources[spec.run_id][0],
         source_value=original.value,
         claim_template=claim.text,
-        claim_text=_claim_text(history, claim),
+        claim_text=render(claim.text, claim_evidence(history, claim)),
         prior_cells=[sources[rid][1].model_dump(mode="json") for rid in plan.prefix_run_ids],
         frozen_inputs={k: v.model_dump(mode="json") for k, v in plan.frozen_inputs.items()},
         rows=rows,
