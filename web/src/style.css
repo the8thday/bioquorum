@@ -382,3 +382,21 @@ td,th { padding:5px 8px;border-bottom:1px solid var(--line);text-align:left; }
 .coverage-ledger section {margin-block:.8rem}
 .coverage-ledger ul {padding-inline-start:1.4rem}
 .coverage-ledger small {color:var(--muted)}
+
+#workspace.materials-page { align-self:start; max-width:880px; }
+.materials-page .title-row,.material-heading,.material-version-title,.material-actions {
+  display:flex; align-items:center; flex-wrap:wrap; gap:10px;
+}
+.materials-page .title-row,.material-heading { justify-content:space-between; }
+.material-line { display:grid; gap:5px; margin-bottom:8px; font-size:.85rem; font-weight:550; }
+.material-line select { width:min(100%,34rem); }
+.material-heading { margin:28px 0 12px; }
+.material-group { margin-bottom:16px; border:1px solid var(--line); border-radius:10px; overflow-wrap:anywhere; }
+.material-group h3 { padding:12px 15px; background:var(--rail); border-radius:inherit; }
+.material-version { padding:14px 15px; border-top:1px solid var(--line); }
+.material-status { font-size:.78rem; color:var(--muted); }
+.material-version dl { display:grid; grid-template-columns: minmax(7rem,auto) minmax(0,1fr); gap:2px 12px; margin:9px 0; font-size:.86rem; }
+.material-version dt,.material-version details { font-size:.82rem; color:var(--muted); }
+.material-version summary { cursor:pointer; width:fit-content; }
+.material-actions { margin-top:10px; font-size:.85rem; }
+#material-editor fieldset { border:0; margin:0; padding:0; min-width:0; }

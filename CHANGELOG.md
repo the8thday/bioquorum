@@ -2,6 +2,11 @@
 
 Extension interfaces (checks, connectors, providers, skills) may change before v1.0; every such change is recorded here (ARCHITECTURE.md §7).
 
+## Unreleased · Research lines (0.10.1–0.10.2)
+
+- Group sessions under a research line and inspect the latest recorded status of its claims with `bq program list` and `bq program show`.
+- Register uploaded files on the workbench Materials page, record the reason for a correction or withdrawal, and download each version by its recorded content hash.
+
 ## Unreleased · Coverage
 
 - New projects start with the evaluated Recommended profile. Evidence binding is enabled with zero retries. Project settings can switch profiles or customize individual mechanisms.

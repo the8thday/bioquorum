@@ -7,7 +7,7 @@
 ## 0. 怎么用这份路线图（给执行的 AI）
 
 1. 先读 `AGENTS.md`，再读 `NEXT.md`。`NEXT.md` 写着"现在做到哪一步"（例如 `0.7.3`）。
-2. 版本按顺序做，版本内的步骤按编号做。一步做完再做下一步；不提前做后面版本的东西。
+2. 版本按顺序做，版本内的步骤按编号做。本次排期例外由作者于 2026-11-21 确认：0.10.1–0.10.2 与 v0.9 在独立工作区并行开发。0.10.3 的跨语言依赖验收需要 0.9.3 的输入文件记录；后续步骤仍按编号推进。
 3. **每一步的完成标准**（缺一项就不算完成）：
    - 先写测试再写实现；新模块有对应层的测试；
    - `uv run pytest && uv run lint-imports && uv run ruff check . && uv run pyright` 全部通过；改了前端还要跑前端测试和 `tests/e2e/`；
@@ -113,8 +113,8 @@
 
 **目标**：一项研究跨会话持续，上游材料变了知道该改什么。前置决定：[ADR-031](docs/adr/031-research-line.md)。检验场景 D："周五收到更正表，周四的结论还成立吗？"
 
-- [ ] **0.10.1 研究线的数据模型。** 事件和投影：创建、改名、关闭研究线；会话加入研究线；研究线的"当前结论"视图（取各会话里结论的最新状态）。CLI：`bq program list | show`。· `core/`、`storage/projections/`、`application/`、`cli/` · 新事件 `program_created`、`program_updated`、`session_attached` · 验收：投影重建一致性测试。
-- [ ] **0.10.2 材料登记与版本。** 登记外部文件（复用 0.7.7 的上传）：来源说明、类型（实验数据、供应商交付、文献、其他）、登记时间；新版本"取代"旧版本并写明原因，旧版本保留；可撤回。界面有材料页。· `provenance/`、`application/`、`web/` · 新事件 `material_registered`、`material_superseded`、`material_withdrawn` · 验收：同名文件两个版本都能取回，哈希不同。
+- [x] **0.10.1 研究线的数据模型。** 事件和投影：创建、改名、关闭研究线；会话加入研究线；研究线的"当前结论"视图（取各会话里结论的最新状态）。CLI：`bq program list | show`。· `core/`、`storage/projections/`、`application/`、`cli/` · 新事件 `program_created`、`program_updated`、`session_attached` · 验收：投影重建一致性测试。
+- [x] **0.10.2 材料登记与版本。** 登记外部文件（复用 0.7.7 的上传）：来源说明、类型（实验数据、供应商交付、文献、其他）、登记时间；新版本"取代"旧版本并写明原因，旧版本保留；可撤回。界面有材料页。· `provenance/`、`application/`、`web/` · 新事件 `material_registered`、`material_superseded`、`material_withdrawn` · 验收：同名文件两个版本都能取回，哈希不同。
 - [ ] **0.10.3 依赖查询。** 给定一份材料版本，沿 输入哈希 → run → 值 / 图 → 结论 → 决定 / 研究包 找出所有下游；给定一条结论，反查它依赖的材料。只从已有事件推出。界面在证据面板显示"依赖的材料"，在材料页显示"被谁用了"。· `provenance/lineage.py`、`application/`、`web/` · 验收：构造三层依赖的单元测试；经文件在 Python 和 R 之间传递的也能连上。
 - [ ] **0.10.4 失效传播与重算。** 材料被取代或撤回时，下游标记"待复核"，生成影响报告（哪些 run、图、结论、决定、已导出的研究包）。"用新版本重算"：显示范围和费用估计，研究者启动后在新会话里用新材料重跑原单元链，新旧结果并排，等级按 ADR-015 重新挣得。原代码在新数据上跑不通时如实报告，由 Agent 提出修改并留痕。· `application/verify.py`、`review/`、`web/` · 新事件 `claim_review_flagged`、`claim_review_cleared`、`recompute_started`、`recompute_finished` · 验收：场景 D 的端到端测试（合成数据，两个样本标签互换）。
 - [ ] **0.10.5 决定记录。** 研究者写"基于这些结论，决定做什么"，引用结论的固定版本；所引结论待复核时提示。Agent 可以起草，研究者保存才生效。· `core/`、`application/`、`web/` · 新事件 `decision_recorded`、`decision_revised` · 验收：e2e。

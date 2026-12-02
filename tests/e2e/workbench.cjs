@@ -179,6 +179,12 @@ async function verifyConversation(page) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     }
+    if (process.env.BQ_TEST_MATERIALS) {
+      try { await require("./materials.cjs")(page); }
+      catch (error) { console.error(await page.locator("body").innerText()); throw error; }
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.env.BQ_TEST_COVERAGE) {
       await page.getByRole("heading", {name:"Conversation fixture"}).waitFor();
       const question = page.getByLabel("Research question");

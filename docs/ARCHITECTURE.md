@@ -176,6 +176,8 @@ Event(
 |---|---|
 | 项目 | `project_created`（v2 记录创建时的推荐开关，v1 项目沿用原设置） |
 | 项目设置与连接器检查 | `project_settings_changed`, `connector_checked` |
+| 研究线 | `program_created`, `program_updated`, `session_attached` |
+| 材料版本 | `material_registered`, `material_superseded`, `material_withdrawn` |
 | 项目笔记 | `project_note_saved`, `project_note_drafted` |
 | 会话 | `session_created`, `session_forked`, `session_title_set`, `session_archived` |
 | 对话 | `user_message`, `assistant_message` |
@@ -565,3 +567,4 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 | 036 | [项目 Skills 和 MCP 连接器管理](adr/036-project-extension-library.md) |
 | 037 | [对话旁的结果阅读区与可调整侧栏](adr/037-result-reader.md) |
 | 038 | [v0.8 新项目的推荐配置](adr/038-v08-recommended-profile.md) |
+| 040 | [研究线归属与材料版本的身份](adr/040-program-membership-and-material-versions.md) |

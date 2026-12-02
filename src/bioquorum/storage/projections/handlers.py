@@ -13,13 +13,18 @@ from sqlalchemy import insert, select, update
 from sqlalchemy.engine import Connection
 
 from bioquorum.core import events as ev
-from bioquorum.core.enums import FindingStatus, RunStatus, SessionStatus
+from bioquorum.core.enums import Actor, FindingStatus, RunStatus, SessionStatus
 from bioquorum.core.events import Event, EventPayload
 from bioquorum.core.status import VerificationStatus
 from bioquorum.storage import db as t
+from bioquorum.storage.projections.materials import apply_material
 
 Handler = Callable[[Connection, Event, Any], None]
-HANDLERS: dict[str, Handler] = {}
+HANDLERS: dict[str, Handler] = {
+    ev.MaterialRegistered.event_type: apply_material,
+    ev.MaterialSuperseded.event_type: apply_material,
+    ev.MaterialWithdrawn.event_type: apply_material,
+}
 
 
 def _on(payload_cls: type[EventPayload]):
@@ -75,6 +80,66 @@ def _project_created(conn: Connection, e: Event, p: ev.ProjectCreated) -> None:
             created_at=e.ts.isoformat(),
         )
     )
+
+
+def _researcher_project_event(e: Event) -> None:
+    if e.session_id is not None or e.actor is not Actor.USER:
+        raise ValueError("Program changes require a project-level researcher action")
+
+
+@_on(ev.ProgramCreated)
+def _program_created(conn: Connection, e: Event, p: ev.ProgramCreated) -> None:
+    _researcher_project_event(e)
+    if not conn.scalar(select(t.projects.c.id).where(t.projects.c.id == p.project_id)):
+        raise ValueError("Project not found")
+    conn.execute(
+        insert(t.programs).values(
+            id=p.program_id,
+            project_id=p.project_id,
+            name=p.name,
+            status="active",
+            created_at=e.ts.isoformat(),
+        )
+    )
+
+
+def _active_program(conn: Connection, project_id: str, program_id: str) -> None:
+    status = conn.scalar(
+        select(t.programs.c.status).where(
+            t.programs.c.id == program_id, t.programs.c.project_id == project_id
+        )
+    )
+    if status is None:
+        raise ValueError("Program not found")
+    if status == "closed":
+        raise ValueError("Program is closed")
+
+
+@_on(ev.ProgramUpdated)
+def _program_updated(conn: Connection, e: Event, p: ev.ProgramUpdated) -> None:
+    _researcher_project_event(e)
+    _active_program(conn, p.project_id, p.program_id)
+    fields = {"status": "closed"} if p.closed else {"name": p.name}
+    conn.execute(update(t.programs).where(t.programs.c.id == p.program_id).values(**fields))
+
+
+@_on(ev.SessionAttached)
+def _session_attached(conn: Connection, e: Event, p: ev.SessionAttached) -> None:
+    _researcher_project_event(e)
+    _active_program(conn, p.project_id, p.program_id)
+    if not conn.scalar(
+        select(t.sessions.c.id).where(
+            t.sessions.c.id == p.session_id, t.sessions.c.project_id == p.project_id
+        )
+    ):
+        raise ValueError("Session not found")
+    assigned = conn.scalar(
+        select(t.program_sessions.c.program_id).where(t.program_sessions.c.id == p.session_id)
+    )
+    if assigned is None:
+        conn.execute(insert(t.program_sessions).values(id=p.session_id, program_id=p.program_id))
+    elif assigned != p.program_id:
+        raise ValueError("Session already belongs to a different program")
 
 
 @_on(ev.SessionCreated)
