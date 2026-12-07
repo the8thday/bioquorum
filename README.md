@@ -8,7 +8,9 @@
 >
 > I haven’t been substantively involved in antibody drug development. I want to see whether I can use this harness and the best models available to generate a candidate antibody sequence and advance it to preclinical candidate (PCC) nomination.
 
-**BioQuorum is an open, model-neutral workbench for biomedical research. Ask a question, inspect the source passage or calculation behind a claim, and export the record so another researcher can check your work.**
+**BioQuorum is an open, model-neutral research workbench for antibody discovery. Ask a question, inspect the source passage or calculation behind a claim, and export the record so another researcher can check your work.**
+
+> **Scope narrowed on 2026-12-07.** BioQuorum now targets antibody discovery through PCC nomination as its single deep scenario ([ADR-064](docs/adr/064-antibody-vertical.md)). Target assessment, omics analysis and literature review keep their current capabilities as supporting steps. The candidate ledger, antibody-specific deterministic checks and PCC gate checklists are designed but **not yet implemented** — they are the v1.6 milestone. Everything listed below is implemented and tested.
 
 **v1.0 release candidate (`1.0.0rc1`) is ready for a research trial from the source checkout.** Explore four offline projects covering a TYK2 trial, donor-paired gene expression, a metformin evidence review and a sample-label correction. [Offline projects](docs/demo-v1.0.md) · [Handbook](docs/index.md) · [Release and acceptance status](docs/release/v1.0-acceptance.md)
 

@@ -1,6 +1,10 @@
 # BioQuorum 架构设计
 
-> 状态：**v0.4（2026-11-17）**，对应代码 v0.1.0 加上 v0.2 至 v0.4 的已定方向。旧版存档：[v0.3](archive/ARCHITECTURE-v0.3-2026-11-17.md)、[v0.2](archive/ARCHITECTURE-v0.2-2026-11-13.md)、[v0.1](archive/ARCHITECTURE-v0.1-2026-11-11.md)。
+> 状态（2026-12-07）：本文随代码持续修订，不再单独编版本号。对应代码 `1.0.0rc1`（以 `pyproject.toml` 为准），承重决定记录至 ADR-068。标"（v1.6 设计）"的内容尚未实现：§6.10、§6.11，以及 ADR-065 至 067 涉及的条目。旧版存档：[v0.3](archive/ARCHITECTURE-v0.3-2026-11-17.md)、[v0.2](archive/ARCHITECTURE-v0.2-2026-11-13.md)、[v0.1](archive/ARCHITECTURE-v0.1-2026-11-11.md)。
+>
+> 2026-12-07 的改动：原则 10 与 §6.1、§6.7、§8 按 ADR-065 改为"高分级项目使用远端模型须有负责人的明示同意"（未实现，代码目前仍是硬拒绝）；原则 5、16 与 §6.10、§6.11 按 ADR-068 写明两类写入；§6.11 的候选分子改为候选、构建体、批次三层（ADR-067），性质测量写明实测阶梯与三条录入路径（ADR-066）；§2、§3 补上 `application/`、`sdk/`、`web/`，新增 §6.12；§2 的规则与 import-linter 的 10 条契约逐条对齐；§6.1、§6.7 的密钥引用按代码改为只支持 `env:NAME`；§6.6 主循环按 ADR-028 改为计划审批可选；§5.7、§8、§3 等处与代码不符的陈述一并更正。
+>
+> 以下两段是 v0.4（2026-11-17）与 v0.3 的历史改动说明，保留备查。
 >
 > v0.4 相对 v0.3 的改动（理由见 [DESIGN.md](DESIGN.md)）：v0.1 的承重决定全部保留；新增 ADR-014 至 018。§1 增加原则 12 至 14；§5.7 状态机扩展为五级（ADR-015）；§6.5 增加证据绑定（ADR-014）；§6.6 写明 agent 层的机制与开关（ADR-018）；新增 §6.9 `server/` 与 `web/`（ADR-016 取代 ADR-012）；§8 kernel 隔离方案定为 bubblewrap（ADR-017）。**标"v0.x 起"的内容尚未实现，以代码为准；§5.3 的事件表只列已注册的类型，新类型随实现加入。**
 >
@@ -9,7 +13,8 @@
 > 设计理念见 [DESIGN.md](DESIGN.md)，产品定义见 [PRODUCT.md](PRODUCT.md)，调研见 [research/landscape-2026-11.md](research/landscape-2026-11.md)，路线图见 [../ROADMAP.md](../ROADMAP.md)。
 >
 > 本文是项目的最高约束。代码和文档冲突时，先改文档再改代码；改动承重决定必须新增一条 ADR（见 §11）。
-> 2026-12-07 新增 §6.10，规定 v1.6 项目全生命周期上下文与 CRO 交接的目标架构。现有研究线背景读取见 §6.6。
+> 2026-12-07 新增 §6.10，规定项目全生命周期上下文与 CRO 交接的目标架构。现有研究线背景读取见 §6.6。
+> 2026-12-07 新增 §6.11 与原则 16：产品收窄到抗体发现至 PCC，候选分子成为项目下的一等记录（ADR-064）。§6.10 的项目管理记录改为挂在候选分子和关口之下。
 
 ---
 
@@ -30,89 +35,113 @@
 2. 【承重】**事件日志是唯一写入路径。** 会话中发生的每件事都先写成只追加的事件；Run、Artifact、Claim、ModelCall 等表全部是事件的投影，可以删掉重建。UI 推送、审计、溯源、重放、模型上下文，都从同一份事件派生。
 3. 【承重】**自有的规范消息格式。** 事件日志里存的是 BioQuorum 自己定义的消息和工具调用模式，provider 的原始内容只作为不透明附件保存。Pydantic AI 的类型只出现在 `models/` 内部。
 4. 【承重】**一份工具定义，两个出口。** 每个工具只在 `tools/` 注册一次，agent 工具列表和 MCP Server 的工具列表都从同一个注册表生成。
-5. 【承重】**工具层是唯一的执行咽喉。** 权限检查、数据分级检查、审计记录、事件写入，都发生在 `tools.invoke()` 这一处；agent 层不能绕过它直接执行任何有副作用的操作。
+5. 【承重】**工具层是唯一的执行咽喉。** 模型发起的任何写入，以及事件日志之外的一切副作用（执行、联网、文件、外部服务），都经 `tools.invoke()`：权限检查、数据分级检查、审计记录、工具事件写入都发生在这一处，agent 层不能绕过。人发起的控制事件（提问、设置、决定、归档、同意、对模型提议的确认）由 `application/` 直接追加，actor 为 `user` 或 `system`（ADR-068，§6.12）。
 6. 【承重】**工具返回的内容是不可信输入。** 网页、文献摘要、数据库返回、文件内容，进入模型上下文前都标记为 untrusted，并与系统指令明确隔离。
 7. 【承重】**大数据留在 kernel。** 模型只看摘要（形状、表头、统计量、缩略图），不看原始数据。
-8. 【承重】**后端只用 Python。** 前端是唯一例外，且在路线图上推后；见 §10。
+8. 【承重】**后端只用 Python。** 前端是唯一例外（`web/`，ADR-029，见 §6.9）。
 9. 【可调】**依赖少而稳。** 每引入一个依赖都写明理由，核心依赖锁定版本。
-10. 【承重】**默认安全。** 零遥测；敏感操作需要授权；密钥永远不进入模型上下文；违反分级策略的调用直接拒绝并记审计，不静默降级。
+10. 【承重】**默认安全。** 零遥测；敏感操作需要授权；密钥永远不进入模型上下文；未经负责人明示同意的违规调用直接拒绝并记审计，不静默降级。同意只适用于模型路由，按"项目 × provider"给出，只有人能给（ADR-065，v1.6 设计；实现前一律拒绝）。工具、沙箱和跨组织传输的分级规则没有同意这条路。
 11. 【承重】**可测试优先。** 每一层都要能在不联网、不调模型、不启动真实 kernel 的情况下测试（见 §6.8）。做不到的设计不接受。
 12. 【承重】**结论在写出时绑定证据**（v0.2 起，ADR-014）。读者看到的数字来自证据库，不来自模型输出的字符；引用附带能在来源里逐字找到的原话。没绑定的内容显示为"仅为断言"。
-13. 【承重】**界面不持有不能从事件推出的状态**（v0.3 起，ADR-016）。CLI、MCP Server、Web 三个入口走同一套调用。
+13. 【承重】**界面不持有不能从事件推出的状态**（v0.3 起，ADR-016）。CLI、MCP Server、Web、SDK 各入口走同一套 `application/` 调用（§6.12）。
 14. 【承重】**harness 的机制可单独开关，用评测上的提升说话**（ADR-018）。
-15. 【承重】**项目上下文可按当时的记录重建，披露范围随任务确定。** 项目管理记录涉及科学依据时引用其固定版本。一次模型读取和一次对外传输各有自己的范围和依据。见 §6.10、ADR-063（v1.6 设计）。
+15. 【承重】**项目上下文可按当时的记录重建，披露范围随任务确定。** 项目管理记录涉及科学依据时引用其固定版本。一次模型读取和一次对外传输各有自己的范围和依据。见 §6.10、ADR-063。
+16. 【承重】**候选分子的状态只从事件推出，性质值只从证据取得。** 模型可以提议性质值，不能写入。写入只有两条路：工具经 `tools.invoke()` 从已登记材料确定性提取，或负责人确认模型的提议（人发起的控制事件，由 `application/` 追加，ADR-068）。负责人的确认只确定归属，不提升等级。实测值用单独的实测阶梯，不与 §5.7 混用（ADR-066）；候选分子的身份是 ID，不是序列（ADR-067）。关口判定不改变 §5.7 的可信度等级。见 §6.11、ADR-064（v1.6 设计）。
 
 ---
 
 ## 2. 分层架构
 
 ```
-┌──────────── 入口层 ─────────────────────────────────────────────────┐
-│  cli/ (bq 命令)     mcp server 模式     web/ 工作台     sdk/ Python   │
-└──────────▲──────────────────▲──────────────────────────────────────┘
-           │                  │
-┌──────────┴──────────────────┼───────┐
-│ server/  FastAPI · SSE 推送（v0.3） │
-├─────────────────────────────┼───────┤
-│ agent/   编排：主循环 · plan · compaction                          │
-│ review/  审查：claim 抽取 · 检查器 · 重跑 · 共识                    │
-│ models/  模型：provider · 角色 · 能力矩阵 · 路由 · 成本 · 消息转换   │
-╞═════════════════════════════╪═══ 科学层（可独立运行）══════════════╡
-│ tools/      工具注册表 + invoke() 咽喉                              │
-│ runtime/    kernel 管理 · 输出摘要 · shell · [沙箱]                 │
-│ provenance/ 内容寻址存储 · 血缘 · 环境锁 · 研究包                     │
-│ connectors/ 数据库连接器     skills/ SKILL.md 加载     mcp/ 客户端+服务端 │
-├──────────────────────────────────────────────────────────────────────┤
-│ policy/  权限 · 分级 · 审计 · 密钥          storage/  事件存储 · 投影  │
-│ core/    领域模型 + 规范消息格式（纯 Pydantic，无外部依赖）           │
-└──────────────────────────────────────────────────────────────────────┘
+┌──────────── 入口层 ───────────────────────────────────────────────────┐
+│ cli/  bq 命令、MCP Server 模式的组装                                  │
+│ server/  FastAPI · SSE（承载 web/ 工作台）     sdk/  Python 脚本接口   │
+├──────────── 应用层 ───────────────────────────────────────────────────┤
+│ application/  各入口共用的组装与控制：轮次 · 设置 · 读视图 · 验证编排   │
+├──────────── agent 层 ─────────────────────────────────────────────────┤
+│ agent/   编排：主循环 · 预算 · 压缩 · 子任务                           │
+│ review/  审查：claim 抽取 · 绑定 · 检查器                              │
+│ models/  模型：provider 配置 · 路由与回退 · 消息转换 · cassette        │
+╞═══════════════════════════════════ 科学层（可独立运行）═══════════════╡
+│ tools/      工具注册表 + invoke() 咽喉                                │
+│ runtime/    kernel 管理 · 输出摘要 · 沙箱 · 计算作业工作端             │
+│ provenance/ 内容寻址存储 · 血缘 · 研究包                              │
+│ connectors/ 数据库连接器   skills/ SKILL.md 加载   mcp/ 客户端+服务端  │
+├───────────────────────────────────────────────────────────────────────┤
+│ policy/  权限 · 分级 · 出站 · 密钥        storage/  事件存储 · 投影    │
+│ core/    领域模型 + 规范消息格式（纯 Pydantic，无外部依赖）            │
+└───────────────────────────────────────────────────────────────────────┘
 ```
 
-【承重】**依赖方向**，由 import-linter 在 pre-commit 和 CI 中检查：
+`web/`（仓库根）是前端源码，不是 Python 包；构建产物放在 `server/web/` 随包发布（ADR-029）。
+
+【承重】**依赖方向**，由 import-linter 在 pre-commit 和 CI 中检查。上层可以 import 下层，反过来不行；同一行用 `|` 隔开的包互不 import：
 
 ```
-SDK → application
-server, cli  →  application  →  agent  →  review  →  models  →  tools
-tools  →  runtime, provenance, connectors, skills, mcp  →  policy, storage  →  core
+cli
+sdk | server
+application
+agent
+review
+models
+tools
+runtime | provenance | connectors | skills | mcp
+policy | storage
+core
 ```
 
-规则：
-- 科学层（`tools` 及其下层）禁止 import `agent`、`review`、`models`、`server`、`cli`。
-- `core` 不 import 项目内任何其他包，也不 import Pydantic AI、FastAPI、SQLAlchemy。
-- `models` 是唯一允许 import `pydantic_ai` 的包。
-- `storage` 是唯一允许 import `sqlalchemy` 和 `alembic` 的包（ADR-020）。
-- `runtime` 是唯一允许 import `jupyter_client` 的包。
+规则（与 `pyproject.toml` 的 10 条契约一一对应）：
+1. 上面的分层顺序（layers 契约）。
+2. `sdk` 只 import `application` 与 `core`，不直接 import 其余任何包（ADR-061）。
+3. 科学层及以下（`tools`、`runtime`、`provenance`、`connectors`、`skills`、`mcp`、`policy`、`storage`、`core`）禁止 import `agent`、`review`、`models`、`application`、`server`、`cli`、`sdk`。
+4. `core` 不 import Pydantic AI、SQLAlchemy、FastAPI、jupyter_client、provider SDK、pandas、anndata、numpy、typer、rich；按分层它也不 import 项目内其他包。
+5. `models` 是唯一允许 import `pydantic_ai` 和 provider SDK（`openai`、`anthropic`）的包。
+6. `storage` 是唯一允许 import `sqlalchemy` 和 `alembic` 的包（ADR-020）。
+7. `runtime` 是唯一允许 import `jupyter_client` 的包（ADR-009）。
+8. `agent`、`review`、`models` 不直接 import `runtime`、`connectors`、`mcp`，只经 `tools` 间接到达（ADR-006）。
+9. `mcp` 是唯一允许 import MCP SDK 的包。
+10. `server` 是唯一允许 import FastAPI、Starlette、Uvicorn 的包（ADR-021）。
+
+`application` 可以 import 它以下的各层来完成组装，但受第 5、6、7、9、10 条约束；它的职责与写入边界见 §6.12（ADR-068）。
 
 ---
 
 ## 3. 目录结构
+
+只列每个包里有代表性的模块，完整清单以代码为准。
 
 ```
 bioquorum/
 ├── pyproject.toml            # uv；一个 Python 包；import-linter 契约写在这里
 │   （用户的项目目录：bioquorum.toml 配置 + .bioquorum/{project.json, bioquorum.db, cas/}，数据跟着项目走）
 ├── uv.lock
-├── CLAUDE.md                 # 给 AI 协作者的约束，指向本文和 docs/adr/
+├── AGENTS.md                 # 给所有 AI 协作者的约束，指向本文和 docs/adr/
+├── CLAUDE.md                 # 用 @AGENTS.md 引用上一份，加 Claude Code 专用补充
 ├── src/bioquorum/
-│   ├── core/                 # ids.py, events.py, messages.py, models.py, hashing.py, status.py
-│   ├── storage/              # 事件表 + 投影表（SQLAlchemy + Alembic）；projections/
-│   ├── policy/               # permissions.py, classification.py, audit.py, secrets.py
-│   ├── runtime/              # kernel.py（接口）, jupyter.py, fake.py, summarize.py, shell.py
-│   ├── provenance/           # cas.py, lineage.py, env.py, bundle/
-│   ├── connectors/           # base.py + 各连接器
-│   ├── skills/               # loader.py + builtin/
-│   ├── mcp/                  # client.py, server.py
-│   ├── tools/                # registry.py, invoke.py, spec.py, builtin/
-│   ├── models/               # registry.py, roles.py, capabilities.py, routing.py, cost.py, convert.py
-│   ├── review/               # claims.py, checks/, rerun.py, consensus.py
-│   ├── agent/                # loop.py, plan.py, compaction.py, prompts/
-│   ├── server/               # v0.3（ADR-016）；web/ 的构建产物随包发布
-│   └── cli/                  # main.py (typer)
-├── bundle-spec/              # 研究包规范 + JSON Schema（从 v0.1 起有 manifest v0）
-├── evals/                    # 评测任务；injected-errors/ 注入错误语料
-├── tests/                    # unit/ integration/ live/ e2e/；cassettes/ 录制的模型响应
-├── docs/                     # 本文、PRODUCT、adr/、mkdocs
-└── .github/workflows/
+│   ├── core/                 # ids.py, events.py, messages.py, entities.py, enums.py, hashing.py, status.py, refs.py …
+│   ├── storage/              # events.py, db.py, rebuild.py, migrations/（Alembic）, projections/（唯一写投影的地方）
+│   ├── policy/               # permissions.py, classification.py, egress.py, secrets.py
+│   ├── runtime/              # kernel.py（接口）, jupyter.py, fake.py, manager.py, sandbox.py, summarize.py, values.py, compute_worker.py
+│   ├── provenance/           # cas.py, serializers.py, manifest.py, methods.py, catalog.py, recompute.py
+│   ├── connectors/           # institution.py, records.py, pages.py
+│   ├── skills/               # loader.py, package.py, specialists.py, builtin/
+│   ├── mcp/                  # client.py, server.py, replay.py
+│   ├── tools/                # registry.py, invoke.py, spec.py, runs.py, external.py, exits.py, builtin/ …
+│   ├── models/               # config.py, routing.py, registry.py, client.py, convert.py, cassette.py
+│   ├── review/               # claims.py, binding.py, evidence.py, service.py, checks/
+│   ├── agent/                # loop.py, context.py, budget.py, compaction.py, prompts.py, subtasks.py, literature.py
+│   ├── application/          # 入口共用的组装与控制（§6.12，ADR-068）：controls.py, research.py, workspace.py, settings.py, verify.py …
+│   ├── server/               # app.py（FastAPI，ADR-016）；web/ 是前端构建产物，随包发布
+│   ├── sdk/                  # 研究脚本用的公开接口（ADR-061）
+│   └── cli/                  # main.py（typer）, runner.py, compute.py
+├── web/                      # 工作台前端源码：React + TypeScript + Vite（ADR-029）
+├── bundle-spec/              # 研究包规范 + JSON Schema（manifest v0、v1）
+├── evals/                    # 评测脚本与语料；injected-errors/ 注入错误语料
+├── tests/                    # unit/ integration/ live/ e2e/；cassettes/ 录制的模型响应；fixtures/
+├── examples/                 # 各版本的离线示例与对照结果
+├── scripts/                  # 文档站构建、发行检查、冒烟脚本
+├── docs/                     # 本文、DESIGN、PRODUCT、adr/、research/、archive/
+└── .github/workflows/        # ci.yml, docs.yml, release.yml
 ```
 
 【可调】包的边界比文件数重要。一个包一开始可以只有 `__init__.py` 和一个模块，不要为了填满目录树写空代码。
@@ -129,16 +158,16 @@ bioquorum/
 | 模型网关 | 不内置 LiteLLM | 承重 | 网关由用户作为 OpenAI 兼容端点配置（ADR-004） |
 | 存储 | SQLite（WAL）+ SQLAlchemy 2 + Alembic | 可调 | 事件表 + 投影表；团队版可换 Postgres |
 | 执行 | jupyter_client + ipykernel / IRkernel | 可调 | 标准协议，可导出 ipynb；接口抽象见 §6.2 |
-| 环境 | pixi | 可调 | 每个项目一个环境；锁文件 hash 进 Run |
+| 环境 | pixi 或 uv | 可调 | 每个项目一个环境；锁或版本清单的 hash 进 Run（ADR-054、055） |
 | MCP | 官方 `mcp` Python SDK | 承重 | 客户端和服务端都用 |
 | ID | ULID 字符串 | 承重 | 可排序，见 §5.1 |
 | 哈希 | SHA-256 | 承重 | 见 §5.6 |
 | CLI | typer + rich | 可调 | |
-| Web | FastAPI + SSE；前端见 §10 | 可调 | |
-| 测试 | pytest、respx / 自录 cassette、FakeKernel | 承重 | 见 §6.8 |
+| Web | FastAPI + SSE；前端 React + TypeScript + Vite（§6.9，ADR-029） | 可调 | 构建产物随包发布，用户不需要 Node |
+| 测试 | pytest、自录 cassette、`httpx2.MockTransport`、FakeKernel | 承重 | 见 §6.8 |
 | 质量 | ruff、pyright、import-linter、pre-commit | 承重 | |
-| 评测 | Inspect AI | 可调 | |
-| 文档 | mkdocs-material | 可调 | |
+| 评测 | `evals/` 下的自有脚本 | 可调 | 没有采用 Inspect AI |
+| 文档 | `scripts/build_docs.py`（markdown-it，离线构建静态站） | 可调 | 没有采用 mkdocs |
 
 ---
 
@@ -263,7 +292,7 @@ ModelCall(id, event_id, provider, model, role, classification,
 AuditEntry(id, ts, actor, action, target, classification, detail)
 ```
 
-所有投影表都可以用 `bq rebuild` 从事件重建；重建结果必须与原表一致，这是 storage 层的核心测试。SQLite 表结构由 Alembic 管理，旧库在打开时升级（ADR-020）。
+所有投影表都可以用 `bq db rebuild` 从事件重建；重建结果必须与原表一致，这是 storage 层的核心测试。SQLite 表结构由 Alembic 管理，旧库在打开时升级（ADR-020）。
 
 ### 5.6 哈希与身份规则
 
@@ -277,7 +306,7 @@ AuditEntry(id, ts, actor, action, target, classification, detail)
 
 ### 5.7 验证状态机
 
-按 ADR-015 是五级加一个争议态，代码里已实现前四级（`replicated` 从 v0.4 起）：
+按 ADR-015 是五级加一个争议态，五级在代码里都已实现（`core/status.py`）。下图画前四级；`reproduced` 经独立重复一致（`replication_matched`）进入 `replicated`，不一致进入 `disputed`：
 
 ```
 unverified ──绑定全部成立──▶ grounded ──review 通过──▶ reviewed ──rerun 一致──▶ reproduced
@@ -287,9 +316,10 @@ disputed ──绑定成立──▶ grounded（从底下重新往上走；revie
 ```
 
 - 级别不能跳：每个通过类触发最多把状态抬一级，并且只从紧邻的下一级抬上来。没有绑定的结论通过审查后仍是 `unverified`（"仅为断言"）；重跑一致不替代有据和审查。`tests/unit/core/test_status.py` 检查这一点。
-- `core/status.py` 的转移表始终保持每个（状态, 触发）都有定义。触发：`bindings_resolved`、`bindings_failed`、`review_passed`、`review_failed`、`rerun_matched`、`rerun_mismatched`。
+- `core/status.py` 的转移表始终保持每个（状态, 触发）都有定义。触发：`bindings_resolved`、`bindings_failed`、`review_passed`、`review_failed`、`rerun_matched`、`rerun_mismatched`、`replication_matched`、`replication_mismatched`。
 - 不适用的级别如实显示为不适用。
 - Claim 和 ArtifactVersion 共用这套状态。
+- 这套状态只用于可重跑的计算与引用。外部实测值（CRO 报回的测定）另用实测阶梯，名称不同、界面不混用，见 §6.11（ADR-066，v1.6 设计）。本节的状态机不因此改动。
 - 状态只能通过 `claim_status_changed` / `artifact_status_changed` 事件改变，事件里写明原因和触发的 finding 或 rerun。
 - 一个回答的整体状态取其所有 Claim 的最低状态。
 
@@ -301,22 +331,23 @@ disputed ──绑定成立──▶ grounded（从底下重新往上走；revie
 
 配置（`~/.bioquorum/config.toml` 或项目内 `bioquorum.toml`）：
 ```toml
-[providers.anthropic]
-api_key = "keyring:anthropic"           # 密钥在系统钥匙串，这里只写引用
+[providers.openai]
+api_key = "env:OPENAI_API_KEY"          # 只写引用；缺省就是 env:<KIND>_API_KEY
 [providers.local]
-type = "openai-compatible"
-base_url = "http://localhost:8000/v1"
+kind = "openai-compatible"
+base_url = "http://localhost:8000/v1"   # 指向本机的端点默认允许全部分级
 allowed_classifications = ["public", "internal", "confidential"]
 
 [roles]
-worker   = "anthropic:<model>"
-reviewer = "local:<model>"              # 按审查评测成绩选择，可与 worker 同家族（ADR-013）
+worker   = "openai:<model>"
+reviewer = "local:<model>"              # 或 "auto"：按审查评测成绩选择，可与 worker 同家族（ADR-013）
 # planner 和 summarizer 可选，缺省回退到 worker
 ```
 
 - 【承重】角色集合为 `worker`、`reviewer`、`planner`、`summarizer`；v0.1 只要求前两个。`reviewer` 默认取审查评测成绩最好的模型，缺省回退到 worker；可选 `prefer_different_family = true`，成绩相近时优先不同家族（ADR-013，取代 ADR-011）。
-- 【可调】能力矩阵 `capabilities.py`：上下文长度、并行 tool call、thinking、视觉、缓存方式、单价。初始数据取自 models.dev 快照，用户可覆盖。
-- 【承重】路由 `routing.py`：先按项目分级过滤 provider，再取角色配置，不可用时走回退链。违反分级的调用抛出 `PolicyViolation` 并写审计，不降级。
+- 【可调】模型属性写在配置的 `[models."provider:model"]` 下（审查评测成绩、上下文长度等），由 `config.py` 读取；没有单独的能力矩阵模块。
+- 【承重】路由 `routing.py`：先按项目分级过滤 provider，再取角色配置，不可用时走回退链。没有任何允许的模型时抛出 `PolicyViolation` 并写审计，不降级。这是代码的现状。
+  - （v1.6 设计，ADR-065）项目分级高于 provider 默认允许的级别时，过滤条件改为"该项目 × provider 已有负责人的同意记录"：有同意则放行，没有则照旧拒绝并记审计。同意与撤销是事件，按项目 × provider 给一次；项目分级上调或端点主机变更后失效。只有人能在工作台或 CLI 里给出，`Full` 权限模式、Agent、子任务、SDK 都不能代为同意。回退链只包含已同意的 provider。`allowed_classifications` 的含义不变，工具的 `classification_floor` 不受影响。 `allowed_classifications` 是上限而非同意：本机（loopback）端点不需要同意，其余端点即使配置里列了该级别也要有同意记录；配置里没列的级别，同意也不能放行。
 - 【承重】`convert.py` 是规范消息格式与 Pydantic AI 类型之间唯一的转换点。
 - 【可调】tool call JSON 出错时修复或重试一次；重试仍失败则写 `model_call_failed`。
 - 实现要点（v0.1）：
@@ -324,7 +355,7 @@ reviewer = "local:<model>"              # 按审查评测成绩选择，可与 w
   - 工具调用 ID：响应进来时给每个调用分配 ULID，后续轮次直接把 ULID 当 provider 的 tool_call_id 发回去（DeepSeek chat、OpenAI Responses 实测可行，前提是不回传服务端条目 ID），所以映射不需要持久化。
   - Thinking：按产生它的**家族**保存在 `ThinkingPart.provider`，`opaque` 存 provider 回放所需的元数据，只回放给同一家族，其余丢弃。DeepSeek 思考模式缺少上一轮 reasoning_content 时会直接拒绝请求。
   - OpenAI 新模型带工具必须走 Responses API（`api = "responses"`，openai 的默认值）；其他 OpenAI 兼容服务走 chat。
-  - provider 默认分级：远端 provider 只允许 `public`、`internal`；`base_url` 指向本机的允许全部分级；可用 `allowed_classifications` 覆盖。密钥只写引用 `env:NAME`，配置里写明文密钥会被拒绝；解析后的值登记到 `policy/secrets` 以便打码。
+  - provider 默认分级：远端 provider 只允许 `public`、`internal`；`base_url` 指向本机的允许全部分级；可用 `allowed_classifications` 覆盖。密钥只写引用 `env:NAME`（缺省 `env:<KIND>_API_KEY`；`ollama` 和 ChatGPT 套餐为 `none`，后者走 OAuth 登录，ADR-048），配置里写明文密钥会被拒绝；解析后的值登记到 `policy/secrets` 以便打码。`keyring:` 前缀在配置里能通过格式检查，但解析时报"尚不支持"，目前不可用。
   - 配置来源：`~/.bioquorum/config.toml`（或 `$BQ_CONFIG`）与项目 `bioquorum.toml` 合并，项目覆盖全局。`bq models` 显示当前分级下每个角色的模型链。
   - `ModelClient.complete()` 写 `model_call_started/finished/failed`，沿回退链重试；它不写 `assistant_message`，那是调用方（agent / review）的事。
 
@@ -334,7 +365,7 @@ reviewer = "local:<model>"              # 按审查评测成绩选择，可与 w
 ```python
 class Kernel(Protocol):
     kernel_id: str; language: str
-    isolation: str                  # "bwrap" | "bwrap+net" | "none"（ADR-017），记入 run_started
+    isolation: str                  # "bwrap" | "bwrap+net" | "seatbelt" | "none"（ADR-017、026），记入 run_started
     def execute(self, code: str, *, timeout: float | None) -> AsyncIterator[KernelOutput | ExecutionEnd]
     async def interrupt(self) -> None
     async def restart(self) -> None
@@ -394,7 +425,7 @@ ToolSpec(
   - 审计由 `tool_call_finished` / `tool_call_failed` / `error(policy_violation)` 事件投影到 `audit_entries`，不另写。
   - `invoke` 对工具层面的问题（拒绝、参数错、handler 抛异常）不抛异常，一律返回 `is_error=True` 的 `ToolResultPart`；拒绝文本是 BioQuorum 自己生成的，标 `trusted`。错误文本写入事件前经 `policy/secrets.redact()`。
   - 输出可能来自远端（`network` / `connector` / `external_mcp`）的工具，`ToolSpec` 构造时禁止声明 `output_trust=trusted`。
-- 内置工具：`python_execute`、`read_file`、`list_files`、`download_file`。`download_file` 是 kernel 断网后取外部数据的唯一途径（ADR-017）：`network` 权限，目标是主机名，`classification_floor = public`；拒绝私有和本机地址（每一跳重定向都查）；文件存进项目的 `downloads/` 和 CAS，URL 记在 `tool_call_requested`，hash 和大小以 `DataRefPart` 记在 `tool_call_finished`，不需要新事件类型。
+- 内置工具（`tools/builtin/`）：`python_execute`、`r_execute`（ADR-039）、`read_file`、`list_files`、`download_file`、`citation_lookup`、`install_packages`（ADR-054）、`register_upload`；其余工具（研究线、材料、计划、笔记、比较等）在 `tools/` 下按用途分模块注册。`download_file` 是 kernel 断网后取外部数据的唯一途径（ADR-017）：`network` 权限，目标是主机名，`classification_floor = public`；拒绝私有和本机地址（每一跳重定向都查）；文件存进项目的 `downloads/` 和 CAS，URL 记在 `tool_call_requested`，hash 和大小以 `DataRefPart` 记在 `tool_call_finished`，不需要新事件类型。
 - 外部 MCP 服务器的工具自动包装为 ToolSpec，`permission=external_mcp`，`output_trust=untrusted`。
   - 名字加命名空间 `<server>__<tool>`；`classification_floor` 取该服务器在配置里的 `clearance`，远端服务器缺省 `public`，只有标为 `local` 的才对所有分级可用；权限目标是 `mcp:<server>`。
   - 分层：`mcp/` 在 `tools/` 之下，不能 import 工具层。所以 `mcp/client.py` 和 `mcp/server.py` 只做协议转换，输入输出都是中立类型；包装成 ToolSpec 在 `tools/external.py`，MCP 出口接到 `invoke()` 在 `tools/exits.py`，组装在 `cli/`。`mcp` SDK 只允许在 `mcp/` 内 import（import-linter）。
@@ -435,7 +466,7 @@ ToolSpec(
 
 ### 6.6 编排层 `agent/`
 
-- 主循环：用户消息 → 复杂任务先出 Plan 卡片等待批准 → 循环执行 tool call → 回答 → 触发审查。每一步都通过事件推进，循环本身无状态，崩溃后可从事件日志恢复。
+- 主循环：用户消息 → 循环执行 tool call → 回答 → 触发审查。Agent 默认先做能独立完成的调查并给出判断，不等计划批准（ADR-028）。计划审批是可选项：`[agent] plan_default` 默认关闭，使用者也可以在单轮提问时附上计划，此时写 `plan_proposed`，批准后才开始执行。每一步都通过事件推进，循环本身无状态，崩溃后可从事件日志恢复。
 - 【承重】agent 层不直接调用 runtime、connectors 或 mcp；一律经过 `tools.invoke()`。
 - Compaction：上下文接近上限时用 summarizer 压缩早期历史，写 `context_compacted`。被压缩的只是模型看到的上下文，原始事件全部保留。
 - Prompt 结构对缓存友好：系统提示、工具列表、skill 目录保持固定顺序；时间戳等易变内容放末尾。
@@ -446,7 +477,7 @@ ToolSpec(
   - 压缩（v0.2）：`compact_at_bytes` 触发对话前缀摘要，保留最近问题与完整工具交互；证据仍取自完整事件。流式输出（v0.2）：`stream` 更新即时生成进度，解析绑定后的正文在完整回答写入后显示。
   - v0.8 的独立开关为 `[agent] coverage`、`first_pass` 和 `evidence_skills`。覆盖台账与讨论条目从本轮事件重建。对外查询走 `tools.invoke()`，公开来源的返回按不受信任材料处理。启用条件与实测进度见[开关比较](research/v08-profile.md)。
   - 证据绑定（已实现）：`[agent] binding` 默认开启，控制提示词里的绑定说明和 `[source sN]` 行，关闭时使用 v0.1 提示词。解析失败时，`[agent] binding_retries` 控制退回轮数（0 到 2），通过 `user_message`、`actor = system` 列出失败项。退回收益未证实，按 ADR-018 默认设为 0。配对结果见 [绑定评测](research/binding-eval.md)。
-  - 计划（v0.3）：计划即预先登记的分析方案；执行中偏离计划要写明原因，偏离记录留在事件里。
+  - 计划（v0.3，可选，默认关闭，ADR-028）：计划即预先登记的分析方案；执行中偏离计划要写明原因，偏离记录留在事件里。人的批准不提升结论的可信度等级。
   - 研究线背景（ADR-031、041）：`[agent] program_context` 默认关闭。加入研究线的会话可通过 `read_program_context` 分页读取当前结论与决定；返回内容不参与证据别名或引文绑定。
   - 文献子任务（ADR-024）：空白上下文、已有权限、明确列出的文献工具，使用量计入父轮预算。子流与主对话分离，主会话只收到有限摘要和核对过的原文摘录。
   - Skills、项目笔记（ADR-023）：分开启用。先给 Skill 目录，正文和引用经工具按需打开；笔记保存在项目事件流，模型只能建议，作者保存后才跨会话生效。
@@ -455,9 +486,9 @@ ToolSpec(
 ### 6.7 策略层 `policy/`
 
 - 权限卡片：文件目录、代码执行、网络、连接器、外部 MCP。授权范围：一次 / 本会话 / 本项目 / 全局，可查看和撤销。
-- 分级与路由联动见 §6.1；分级与工具联动见 §6.4 的 `classification_floor`。
-- 审计只追加，可导出 CSV / JSON。
-- 密钥通过 `keyring:` 引用解析，解析后的值只存在于 provider 客户端对象里，禁止出现在事件、日志、异常信息中。
+- 分级与路由联动见 §6.1；分级与工具联动见 §6.4 的 `classification_floor`。高分级项目使用远端模型的同意（ADR-065，v1.6 设计）只作用于模型路由，不是权限卡片的一种：它不随 `Ask / Auto / Full` 模式变化，也不放宽工具的分级检查。
+- 审计是事件的投影（`audit_entries`），只追加；工作台有只读的审计页（ADR-026）。
+- 密钥通过 `env:NAME` 引用解析（`policy/secrets.py`；`keyring:` 尚不支持），解析后的值只存在于 provider 客户端对象里并登记打码，禁止出现在事件、日志、异常信息中。
 
 ### 6.8 测试架构 【承重】
 
@@ -503,15 +534,62 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 | 传输与交付 | 每次传输有稳定标识，绑定方向、对端、委托、清单修订和渠道回执。每项回交对应预期交付项及实际材料版本 | 区分已备妥、渠道已受理、对方已签收、交付有缺件、技术核验及科学验收。没有可靠回执时保留未知 |
 | 科学证据与决定 | 复用材料版本、运行、结论修订及研究者决定。委托可以单独存在，需要时引用它所服务的决定 | 更正沿已有依赖找出受影响的图、结论及决定，也能由清单查出哪些合作方拿过旧版。是否重算、追加实验或通知对方分别留痕 |
 
-**写入与重建。** `core/` 定义带版本的事件，`storage/projections/` 从事件重建当前状态。`application/` 为各入口提供同一读视图，写操作统一经过 `tools.invoke()`。并发修订须核对预期前版，导入重试以委托、来源记录和修订识别身份。内容相同或文件同名都不能合并两个独立委托。文件按留存许可进 CAS，沿用 `core/hashing.py` 和 `core/ids.new_id()`。旧项目中缺少的约定显示为未登记。实现时同步迁移、事件注册表和 §5.3。[ADR-040](adr/040-program-membership-and-material-versions.md) · [ADR-046](adr/046-v1-compatibility.md)
+**写入与重建。** `core/` 定义带版本的事件，`storage/projections/` 从事件重建当前状态。`application/` 为各入口提供同一读视图。写入分两类（ADR-068，§6.12）：负责人发起的控制事件（登记目标与事项、确认约定、确认清单、登记收发凭证、记录决定）由 `application/` 直接追加；Agent 发起的写入（提取待确认的承诺、起草委托）和事件日志之外的一切副作用（读取外部材料、经渠道派发）一律经 `tools.invoke()`。Agent 的提取结果是提议，负责人确认后才成为约定。并发修订须核对预期前版，导入重试以委托、来源记录和修订识别身份。内容相同或文件同名都不能合并两个独立委托。文件按留存许可进 CAS，沿用 `core/hashing.py` 和 `core/ids.new_id()`。旧项目中缺少的约定显示为未登记。实现时同步迁移、事件注册表和 §5.3。[ADR-040](adr/040-program-membership-and-material-versions.md) · [ADR-046](adr/046-v1-compatibility.md)
 
-**组装一次上下文。** 项目工作台按事件生成来源可点开的简报。回答“上周为何决定等补件”时，固定所读各事件流的截止位置和材料修订，只使用当时可见的内容。回答“今天该做什么”时，重读后续变更，给出阻塞原因、负责方和下一步行动。按任务先选范围，再选与决定和未结事项有关的记录，返回有大小上限的条目、原记录引用、未覆盖项和下一页。工具回执记录本轮返回的条目和截止点。收到新交付或重开项目时，按当前时间和已登记事件计算逾期、部分交付及待决定项，Agent 可据此准备补件稿。原始大文件留在项目，外部文本按 `untrusted` 处理，分级与模型路由在读取时生效。
+**组装一次上下文。** 项目工作台按事件生成来源可点开的简报。回答“上周为何决定等补件”时，固定所读各事件流的截止位置和材料修订，只使用当时可见的内容。回答“今天该做什么”时，重读后续变更，给出阻塞原因、负责方和下一步行动。按任务先选范围，再选与决定和未结事项有关的记录，返回有大小上限的条目、原记录引用、未覆盖项和下一页。工具回执记录本轮返回的条目和截止点。收到新交付或重开项目时，按当前时间和已登记事件计算逾期、部分交付及待决定项，Agent 可据此准备补件稿。原始大文件留在项目，外部文本按 `untrusted` 处理，分级与模型路由在读取时生效（高分级项目使用远端模型时须已有 ADR-065 的同意）。
 
 新增的 Agent 简报工具有独立开关，起始默认关闭。负责人可指定项目事项或具体委托供本轮读取，研究线内容按获准范围选择。每轮按当前许可筛选原始引用、历史工具回执、受其影响的回答和压缩摘要，打开来源时重验。收窄范围后，无法确定出处的旧上下文不再回放，按获准记录重新组装。历史截止点限定可见的事实，读取权以本轮为准。既有 `read_program_context` 仍只读所属研究线，盲重复与受限子任务仅得其显式输入。简报中的测量或引文要成为科学结论，须回到原运行或原文完成绑定。上下文面板继续报告本轮模型用量与压缩情况。[ADR-014](adr/014-evidence-binding.md) · [ADR-041](adr/041-correction-and-handoff.md) · [ADR-044](adr/044-scoped-subtasks.md)
 
-**跨组织传输。** 在负责人预览和确认前，先按用途和接收端筛选正文、可分享的字段及附件，固定版本与哈希。对端、用途、正文或附件有变动即形成新清单。生成或领取可带走的副本时检查当前项目分级、材料留存与披露许可、该清单的授权与撤销情况。仅供现场核验的资料遵守其元信息许可。确认只对指定清单生效，`Full` 工具权限不能代为签认。研究线整包继续用于科研接手，对外交付包仅包含清单列出的内容。[ADR-052](adr/052-permission-modes.md) · [ADR-058](adr/058-institutional-sources.md)
+**跨组织传输。** 在负责人预览和确认前，先按用途和接收端筛选正文、可分享的字段及附件，固定版本与哈希。对端、用途、正文或附件有变动即形成新清单。生成或领取可带走的副本时检查当前项目分级、材料留存与披露许可、该清单的授权与撤销情况。仅供现场核验的资料遵守其元信息许可。确认只对指定清单生效，`Full` 工具权限不能代为签认。对远端模型的披露同意（ADR-065）与清单授权互不替代：同意把内容发给模型服务商，不等于授权发给合作方。研究线整包继续用于科研接手，对外交付包仅包含清单列出的内容。[ADR-052](adr/052-permission-modes.md) · [ADR-058](adr/058-institutional-sources.md)
 
 首版由负责人在项目外用现有渠道收发，项目按登记的凭证区分本人确认发出、渠道受理和对方确认收件。可选渠道适配器先登记传输意图，在实际派发前重新核验清单授权、接收端、分级与来源许可，通过工具派发并以同一传输标识保存结果。重启或超时后先查询原请求，结果未知则保留待对账，避免二次发送。入站先匹配委托与清单，校验件数、哈希和版本，缺件、错版、冲突单列。更正指明被取代的材料版本，保留旧交付、旧决定和发出的副本。外部传输回执只证明其记载的动作，科学可信度仍按 §5.7 取得。[ADR-041](adr/041-correction-and-handoff.md) · [ADR-062](adr/062-compute-dispatch-recovery.md)
+
+### 6.11 候选分子、领域检查与 PCC 关口（v1.6 设计，ADR-064、066、067）
+
+**记录归属。** 项目之下，候选分子（Candidate）与研究线（Program）是两条不同的轴：研究线组织一个科学问题的会话、材料、运行和结论；候选分子组织一个分子在整个项目里累积的性质、风险和关口判定。一个候选分子的证据可以来自多条研究线，一条研究线也可以同时服务多个候选分子。两者都走项目级事件流。§6.10 的目标、工作事项和 CRO 委托挂在候选分子和关口之下，回答"这项委托服务于哪个候选的哪一关"。
+
+| 记录 | 固定的内容与来源 | 如何推进 |
+|---|---|---|
+| 候选分子 | 项目内的实体，身份是 `core/ids.new_id()` 的 ID，不是序列。记录别名（每个带来源与时间）、谱系（亲本与差异位点）、创建依据。可以尚未测序，序列状态为"未测定" | 状态变化（在研、暂停、淘汰、晋级）追加事件并记原因。同一别名指向两个候选时作为冲突交给负责人，不自动合并；合并与拆分是带原因的事件，历史保留。可变区有任何变化即形成新候选并记亲本，负责人可带原因覆盖（ADR-067） |
+| 构建体 | 一组确定的按链序列加分子格式（Fab、IgG、scFv、双抗的一条臂等）。序列内容哈希只用于比对 | 登记后不可变，序列不同就是另一个构建体。可变区相同、只换格式时，是同一候选的新构建体 |
+| 批次 | 一次实际制备：表达宿主、日期、供应方，作为已登记材料的属性 | 随材料登记；更正沿材料版本链传播 |
+| 性质测量 | 数值、单位、测定方法（保存原始写法和规范化后的值，换算是确定性的）、测定条件、来源材料版本或运行。挂在已知的最细一层：批次，不知道批次就挂构建体，再不知道就挂候选；缺的层级显示为未知，不猜 | 三条录入路径见下。同一性质的多次测定并列保存，不取代；更正沿 ADR-031 传播为待复核。等级由系统计算：来自运行的值用 §5.7，外部实测值用下面的实测阶梯 |
+| 领域检查 | 编号方案、CDR 划分口径、检出的序列位点风险、跨记录的序列一致性（在构建体层面做） | 确定性计算，随构建体登记或按需重跑。结果与模型判断分列；未运行的检查显示未检查，不显示通过；未测序的候选显示"未检查：无序列" |
+| 关口与清单 | 每一关要求的性质项、阈值或判定条件、所需证据等级（写明是 §5.7 还是实测阶梯的哪一级），以及阈值的出处 | 阈值由负责人按项目设定，模板值标为建议。系统按已登记证据计算缺项，指向具体性质。判定以候选为单位，显示每个值来自哪个构建体和批次。判定不改变可信度等级，淘汰与晋级由负责人记录 |
+
+**实测阶梯（ADR-066）。** 外部测定没法"重跑一致"，所以另用一条阶梯，名称与 §5.7 不同，界面上不混用：
+
+| 等级 | 条件 |
+|---|---|
+| 无出处 | 没有可定位的出处（手输的、模型说的、抽不出文本的扫描件） |
+| 有出处 | 数值能定位到某个已登记材料版本里的位置：文件哈希 + 表名与单元格，或页码与逐字原文 |
+| 可重算 | 原始数据（传感图、色谱、原始表）已登记，报告值由一次 run 从原始数据重算，在记录的容差内一致 |
+| 独立测定一致 | 另一批次或正交方法的测定在负责人设定的容差内一致，由系统从已登记测量算出 |
+
+等级是投影，不能手工指定。负责人的确认只确定"这个值属于哪个候选的哪项性质"，不提升等级。模型预测（结构、亲和力预测）不进这条阶梯，单列。§5.7 不变。
+
+**录入的三条路径（ADR-066）。**
+- 结构化表格（CSV / XLSX）：对一种交付模板确认一次"列 → 性质 / 单位 / 候选标识"的映射，之后由工具确定性提取，每个值带单元格定位，直接进入"有出处"，不逐项确认。映射带版本。
+- PDF 等非结构化材料：模型提议，每个值附页码和逐字摘录；系统机械核对"数字出现在摘录里、摘录出现在该材料版本的抽取文本里"（与 §6.5 第 6 条的引用同一规则）。核对不过的不写入并如实列出。核对通过的值直接写入并标为"归属待确认"，不阻塞 Agent 继续工作；台账与关口计算照常列出并带标记，负责人事后按批确认或改正归属，可剔除行。模型提议这一步有独立开关，默认值待在没参与调参的报告上测过提取准确率后决定（ADR-018）。
+- 扫描件等抽不出文本的材料：只能记为无出处，并附材料指针。
+
+**写入与重建。** `core/` 定义带版本的事件，`storage/projections/` 重建候选分子台账与关口状态。`application/` 为 CLI、工作台和 SDK 提供同一读视图。写入分两类（ADR-068）：负责人发起的控制事件（登记候选与别名、合并与拆分、确认列映射、确认或改正提议值的归属、设定阈值、记录淘汰与晋级）由 `application/` 直接追加；模型发起的写入（提议性质值）和工具的确定性提取一律经 `tools.invoke()`。模型的提议在负责人确认之前不进入台账。性质值、实测等级与关口判定都是投影，可删掉重建。构建体的序列按 `core/hashing.py` 取内容哈希作为比对依据，不作身份；ID 用 `core/ids.new_id()`。实现时同步迁移、事件注册表和 §5.3。
+
+**领域检查的边界。** 编号、CDR 划分和位点风险是确定性的字符串与规则计算，放在科学层，可单独作为 MCP 工具暴露（原则 1、4）。结构预测、亲和力预测和序列生成属于外部能力，经计算作业（ADR-060）调用，结果作为模型预测保存，与实测证据分列呈现（§5.7 不因预测升级）。检查依赖的第三方包按 ADR-003 逐个说明理由。
+
+**上下文装配。** Agent 读取候选台账沿用 §6.10 的范围与开关规则：按本轮获准的候选分子或关口分批取用，返回有大小上限的条目、原记录引用和未覆盖项。台账中的测量要成为科学结论，仍须回到原运行或原始材料完成绑定（ADR-014）。盲重复与受限子任务只得其显式输入。
+
+### 6.12 应用层与 SDK `application/`、`sdk/`（ADR-068、061）
+
+- 【承重】`application/` 是 CLI、工作台、SDK 共用的组装与控制层。它做四件事：轮次的发起与恢复（提问、打断、从事件恢复中断的轮次，ADR-043）；项目设置与扩展库；各入口共用的读视图（记录、用量、上下文面板、研究线、材料）；验证与重算流程的编排（审查、重跑、独立重复、研究包导出、方法比较、外部计算作业）。
+- 【承重】两类写入：
+  - 人发起的控制事件（提问、设置、决定、归档、同意、对模型提议的确认）由 `application/` 直接追加到事件日志，actor 为 `user` 或 `system`。
+  - 模型发起的任何写入，以及事件日志之外的一切副作用（执行、联网、文件、外部服务），一律经 `tools.invoke()`。重跑、重算、比较和计算作业在 `application/` 里编排，实际执行同样走 `invoke()`。
+  - 调用模型的一层把模型的输出记进事件（回答、计划草稿、审查发现，actor 为 `agent` 或 `reviewer`）。这是原则 2 的记录，不算模型改动项目状态；模型要改变项目状态只能通过工具调用。
+- 【承重】`application/` 不写投影，不 import SQLAlchemy、Pydantic AI、jupyter_client、MCP SDK、FastAPI（§2 的契约强制）。科学规则和领域规则不放在这里，放在 `core` 或科学层。
+- 【可调】模块按用例拆分，单个模块超过约 600 行时拆。现有超限文件（`controls.py`、`workspace.py`、`verify.py`）在下次触碰时拆，不为拆而拆。
+- `sdk/`（ADR-061）与 CLI、工作台同属入口层，只 import `application` 与 `core`。`async with open_project(path)` 期间持有项目锁；公开调用返回冻结的数据对象和稳定错误码；接口版本是整数，独立于发行包版本。SDK 没有自己的写入路径，权限、分级和归档规则与其他入口相同。SDK 脚本不能代替负责人给出 ADR-065 的同意，只沿用已有的同意。
+- `server/` 的边界见 §6.9：把 HTTP 请求转成 `application/` 的调用，不写投影，不直接执行工具（ADR-016）。
 
 ---
 
@@ -531,10 +609,10 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 ## 8. 安全模型（摘要，完整内容见 SECURITY.md）
 
 - 威胁：模型生成的代码误删或篡改数据；prompt injection 经工具返回内容导致数据外泄；第三方依赖或 MCP 服务器被投毒。
-- 从 v0.1 起的防护：权限卡片 + 目录授权 + 审计 + untrusted 标记 + 分级路由硬拒绝。
+- 从 v0.1 起的防护：权限卡片 + 目录授权 + 审计 + untrusted 标记 + 分级路由硬拒绝。模型路由的硬拒绝在 v1.6 改为"未经负责人明示同意即拒绝"（ADR-065，尚未实现）；工具的分级检查仍是硬拒绝，没有同意这条路。
   - v0.1 验收中实测到：worker 会在 `python_execute` 里用 `requests` 自己联网（下载全文），绕过 `invoke()` 的网络权限和分级检查。提示词里的要求不是安全控制，所以有了下一条。
 - **kernel 隔离（已实现，ADR-017，`runtime/sandbox.py`）**：kernel 在 bubblewrap 里启动，空网络命名空间，所有分级默认不能联网；项目目录可读写，数据目录和环境只读，其余不可见；环境变量清空后只设白名单；`.bioquorum/` 不可见，`bioquorum.toml` 和 `.git` 只读。隔离不可用时，`public` 项目带明确提示运行，`internal` / `confidential` 项目拒绝启动 kernel。`public` 项目可由用户在配置里明确开启 kernel 联网。每个 `run_started` 事件记录当次的隔离方式。完整边界见 [SECURITY.md](../SECURITY.md)。
-- 仍未覆盖、留在 v0.6 的部分：出站白名单代理、外部 MCP 服务器的进程隔离、macOS 的 `sandbox-exec`、Docker 部署。这些都是 `runtime/` 和 `mcp/` 内部的实现替换，不改变其他层的接口。
+- 已补上的部分（ADR-026）：可选的 HTTPS 出站白名单代理（`bq egress`）、外部 stdio MCP 服务器的离线进程隔离（`isolated = true`）、macOS 上经 `[kernel] macos_sandbox` 显式启用的 `sandbox-exec`（运行记录显示 `seatbelt`）、容器镜像。这些都是 `runtime/`、`mcp/`、`policy/` 内部的实现，不改变其他层的接口。Windows 没有 kernel 沙箱。
 
 ---
 
@@ -542,11 +620,11 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 
 架构只写在文档里是守不住的，以下机制和代码一起进第一个 commit：
 
-1. **`AGENTS.md`**（`CLAUDE.md` 用 `@AGENTS.md` 引用它，所有 AI 协作者共用一份）：指向本文和 `docs/adr/`；列出 §1 的全部承重原则；要求新模块先写测试；要求改动承重决定先写 ADR；记录环境约束、踩过的坑和评测纪律。
-2. **import-linter 契约**写在 `pyproject.toml`，覆盖 §2 的全部规则（v0.1 起共 8 条）；pre-commit 和 CI 都跑。
+1. **`AGENTS.md`**（`CLAUDE.md` 用 `@AGENTS.md` 引用它，所有 AI 协作者共用一份）：指向本文和 `docs/adr/`；列出由 §1 承重原则得出的不可违反规则；要求新模块先写测试；要求改动承重决定先写 ADR；记录环境约束、踩过的坑和评测纪律。
+2. **import-linter 契约**写在 `pyproject.toml`，覆盖 §2 的全部规则（现为 10 条，与 §2 的编号一一对应）；pre-commit 和 CI 都跑。
 3. **`core/` 先于一切功能实现**，§5 的每个模型都有测试；投影重建一致性测试从第一天起存在。
 4. **`docs/adr/NNN-title.md`**：每条不超过一页，格式为"背景 / 决定 / 后果"。已决定的事不在会话中重新争论，要改就新增 ADR。
-5. **pre-commit**：ruff、pyright、import-linter、pytest 的快速子集。
+5. **pre-commit**：ruff（检查与格式化）、pyright、import-linter、`pytest tests/unit`。
 
 ---
 
@@ -567,7 +645,7 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 
 ## 11. 架构决策记录（ADR）索引
 
-详见 `docs/adr/`。初始条目：
+详见 `docs/adr/`。
 
 | 编号 | 决定 |
 |---|---|
@@ -590,6 +668,7 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 | 017 | kernel 在 OS 级隔离里运行，网络默认关闭 |
 | 018 | harness 的每个机制可单独开关，并用评测上的提升说话 |
 | 019 | 运行预算、压缩与 CLI 流式进度 |
+| 020 | SQLite 数据库迁移 |
 | 021 | 本地工作台、计划和会话分叉 |
 | 022 | 重跑、盲重复与研究包 |
 | 023 | 项目 Skills 与跨会话笔记 |
@@ -597,7 +676,6 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 | 025 | 证据、计算输入和模型图片的交接 |
 | 026 | 私有部署的出站、隔离和审计边界 |
 | 027 | [审查、重放与研究包的一致性](adr/027-review-and-replay-integrity.md) |
-| 020 | SQLite 数据库迁移 |
 | 028 | [Agent 先调查并给出判断，人在分歧和投入上决定](adr/028-agent-leads-investigation.md) |
 | 029 | [工作台前端改用 TypeScript 组件并随包发布构建产物](adr/029-built-frontend.md)（取代 021 的前端部分） |
 | 030 | [覆盖台账](adr/030-coverage-ledger.md) |
@@ -634,3 +712,8 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 | 061 | [研究脚本使用的 Python SDK](adr/061-python-sdk.md) |
 | 062 | [外部作业中断后的派发与恢复](adr/062-compute-dispatch-recovery.md) |
 | 063 | [单人研发项目的全生命周期上下文](adr/063-project-lifecycle-context.md) |
+| 064 | [收窄到抗体发现：候选分子作为一等记录](adr/064-antibody-vertical.md)（取代 028 的范围条款、056 与 063 的交付顺序；第 2 条被 067 修订，第 3、5 条的"证据等级"被 066 修订） |
+| 065 | [高分级项目使用远端模型须有负责人的明示同意](adr/065-remote-model-consent.md)（修订原则 10 与 §6.1 的路由规则；未实现） |
+| 066 | [实测数据的证据等级与录入](adr/066-measured-evidence-ladder.md)（修订 064 第 3、5 条；未实现） |
+| 067 | [候选分子的身份：候选、构建体、批次](adr/067-candidate-identity.md)（修订 064 第 2 条；未实现） |
+| 068 | [application 层的职责与两类写入](adr/068-application-layer.md) |

@@ -53,6 +53,23 @@ Configured stdio MCP commands can opt into offline isolation with `isolated = tr
 
 A project is `public`, `internal` or `confidential`. Model providers and tools declare the highest level they may receive. A call that would send data above that level is refused and logged; it is never rerouted to something weaker without telling you. By default remote model providers accept `public` and `internal`; only endpoints on your own machine accept `confidential`.
 
+**Planned change, not implemented: owner consent for remote models ([ADR-065](docs/adr/065-remote-model-consent.md), roadmap 1.6.0).** The paragraph above is what the code does today: model routing drops every provider that is not cleared for the project's classification, and when none is left the call fails with a policy violation. A provider's `allowed_classifications` in configuration is a ceiling on what that endpoint may receive, not a consent record. Today a remote endpoint listed for `confidential` is used without a prompt; once ADR-065 is implemented only loopback endpoints skip consent, and every other endpoint above the remote default needs a recorded consent even when the configuration lists that level. Nothing described below exists yet.
+
+The decision is to let the project owner, and only the owner, choose to use a remote model for a project above that provider's declared level. The reason is practical: real antibody sequences are confidential, and a flat refusal pushes people either to a weaker local model or to labelling the project lower than it is, which also removes it from the audit trail.
+
+What will change once it is implemented:
+
+- The first time a project above a remote provider's level would use that provider, the workbench shows a notice once per project and provider (not per turn). It states the classification, the provider and endpoint, what will be sent, and that retention by the provider is outside BioQuorum's control.
+- Consent and withdrawal are recorded as events. Consent can be withdrawn, and it lapses when the project's classification is raised or the provider's endpoint host changes. Withdrawal applies to later calls only; data already sent cannot be recalled.
+- Only a person can consent. `Full` permission mode, the agent, subtasks and the SDK cannot give it on the owner's behalf.
+- Fallback chains include only providers the owner has consented to.
+
+What will not change:
+
+- Without consent the call is refused and logged, as today.
+- Classification limits on tools, the kernel sandbox, and authorization for cross-organization transfers are untouched. The consent covers model routing only.
+- A remote provider still sees what is sent to it. Consent records the owner's decision; it does not make the provider private.
+
 ### HTTPS egress proxy
 
 `bq egress` can listen on IPv4 loopback with an exact HTTPS host allowlist. It accepts CONNECT requests for port 443, checks the complete DNS answer, and connects directly to a checked public IP. Clients retain their normal TLS verification. `[security] outbound_proxy` sends downloads, online citation lookups, remote model calls, and HTTP MCP through that listener. Loopback model providers run directly and must be trusted. A configured proxy requires offline isolation for stdio MCP and disables kernel networking. The proxy governs its own listener and checked destination addresses. Use the host's network policy for a deployment-wide egress boundary. Access to the loopback listener is available to local processes.
