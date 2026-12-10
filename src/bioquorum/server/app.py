@@ -34,6 +34,7 @@ from bioquorum.application import (
     workspace,
 )
 from bioquorum.application.controls import ConflictError, ResearchControls
+from bioquorum.application.model_consent import reconcile_disclosure_hosts
 from bioquorum.core import events as ev
 from bioquorum.core.enums import Classification
 from bioquorum.provenance.cas import IntegrityError
@@ -43,6 +44,7 @@ from bioquorum.server.comparisons import comparison_routes
 from bioquorum.server.hypotheses import hypothesis_routes
 from bioquorum.server.hypothesis_assistance import hypothesis_assistance_routes
 from bioquorum.server.institutional import institutional_routes
+from bioquorum.server.model_consent import disclosure_routes, disclosure_snapshot
 from bioquorum.server.programs import program_routes
 from bioquorum.server.recompute import recompute_routes
 from bioquorum.server.request_body import Empty
@@ -279,6 +281,7 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
             if not title:
                 raise ValueError("Enter a title")
             return JSONResponse({"id": controls.new_session(title)}, status_code=201)
+        settings.project_state(controls)
         agent = controls.ws.agent_options()
         return JSONResponse(
             {
@@ -291,6 +294,7 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
                 "literature_subtasks": agent.literature_subtasks,
                 "worker_models": controls.worker_models(),
                 "default_worker": controls.default_worker(),
+                "model_disclosures": disclosure_snapshot(controls),
                 "project_permissions": controls.project_permissions(),
                 "onboarding": onboarding.overview(controls),
                 "kernel_notice": kernel_notice(),
@@ -661,6 +665,9 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
                             "material_superseded",
                             "material_withdrawn",
                             "recompute_finished",
+                            "model_disclosure_consented",
+                            "model_disclosure_revoked",
+                            "project_settings_changed",
                         ),
                         newest_first=True,
                         limit=1,
@@ -787,6 +794,7 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
     async def lifespan(app):
         nonlocal example_app
         with workspace.project_lock(controls.ws.root):
+            reconcile_disclosure_hosts(controls.ws, controls.store)
             await controls.recover_literature()
             await controls.recover()
             await controls.recover_verification()
@@ -827,6 +835,7 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
             *comparison_routes(controls),
             *hypothesis_assistance_routes(controls),
             *recompute_routes(controls),
+            *disclosure_routes(controls),
             Route("/api/extensions", project_extensions, methods=["GET", "POST"]),
             Route("/api/settings/openai-models/{name}", openai_models, methods=["POST"]),
             Route("/api/settings/chatgpt-models", plan_models, methods=["POST"]),

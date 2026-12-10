@@ -14,6 +14,7 @@ from collections.abc import Callable, Sequence
 from contextlib import AsyncExitStack
 from copy import copy
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Any, cast
 
 import httpx2
@@ -101,9 +102,11 @@ class ModelClient:
             return None
         return self.reasoning_effort
 
-    def with_worker(self, name: str, classification: Classification) -> ModelClient:
+    def with_worker(
+        self, name: str, classification: Classification, *, session_id: str | None = None
+    ) -> ModelClient:
         client = copy(self)
-        client.router = self.router.select_worker(name, classification)
+        client.router = self.router.select_worker(name, classification, session_id=session_id)
         return client
 
     def for_evaluation(self, name: str, classification: Classification) -> ModelClient:
@@ -117,7 +120,7 @@ class ModelClient:
         config = replace(
             self.router.config, roles={role: [selected] for role in ModelRole}, reviewer_auto=False
         )
-        client.router = Router(config)
+        client.router = replace(self.router, config=config, worker=None)
         return client
 
     def single_request(
@@ -173,18 +176,35 @@ class ModelClient:
         if effort is not None:
             settings["thinking"] = cast(ThinkingEffort, effort)
         async with AsyncExitStack() as stack:
-            if route.provider.kind == "chatgpt" and self.factory is build_model:
-                provider, _ = await stack.enter_async_context(
-                    chatgpt_plan.transport(self.outbound_proxy)
-                )
-                model = OpenAIResponsesModel(route.spec.model, provider=provider)
-            elif self.outbound_proxy is not None and not route.provider.is_local:
-                http = await stack.enter_async_context(
-                    httpx2.AsyncClient(proxy=self.outbound_proxy, trust_env=False)
-                )
-                model = build_model(route, http_client=http)
-            else:
+            if self.factory is not build_model:
                 model = self.factory(route)
+            else:
+
+                async def check_request(request: httpx2.Request) -> None:
+                    # The ChatGPT SDK refreshes its own account token with the issuer.
+                    if route.provider.kind == "chatgpt" and chatgpt_plan.account_request(request):
+                        return
+                    if route.before_send is not None:
+                        route.before_send(request.url.raw_host.decode("ascii").lower())
+
+                if route.provider.kind == "chatgpt":
+                    provider, http = await stack.enter_async_context(
+                        chatgpt_plan.transport(self.outbound_proxy)
+                    )
+                    http.event_hooks["request"].append(check_request)
+                    model = OpenAIResponsesModel(route.spec.model, provider=provider)
+                else:
+                    proxy = None if route.provider.is_local else self.outbound_proxy
+                    http = await stack.enter_async_context(
+                        httpx2.AsyncClient(
+                            proxy=proxy,
+                            trust_env=proxy is None and not route.provider.is_local,
+                            follow_redirects=False,
+                            timeout=600,
+                            event_hooks={"request": [check_request]},
+                        )
+                    )
+                    model = build_model(route, http_client=http)
             if on_delta is None:
                 response = await model.request(history, settings or None, params)
             else:
@@ -218,32 +238,65 @@ class ModelClient:
     ) -> Completion:
         actor = _ACTOR.get(role, Actor.AGENT)
 
-        def checked_level(declared: Classification) -> Classification:
-            current = self.store.effective_classification(declared, session_id, project_id)
-            try:
-                self.router.resolve(role, current)
-            except PolicyViolation as exc:
-                self.store.append(
-                    ev.ErrorOccurred(
-                        where=f"models.route:{role}", error=str(exc), policy_violation=True
-                    ),
-                    session_id=session_id,
-                    actor=Actor.SYSTEM,
-                    causation_id=causation_id,
-                )
-                raise
-            return current
+        def refusal(message: str, cause: str | None = None) -> PolicyViolation:
+            self.store.append(
+                ev.ErrorOccurred(
+                    where=f"models.route:{role}", error=message, policy_violation=True
+                ),
+                session_id=session_id,
+                actor=Actor.SYSTEM,
+                causation_id=cause or causation_id,
+            )
+            return PolicyViolation(message)
 
-        classification = checked_level(classification)
+        owner = self.store.session_project_id(session_id)
+        owners = {p for p in (owner, project_id, self.router.project_id) if p is not None}
+        if len(owners) > 1:
+            raise refusal("Model request does not belong to the selected project")
+        project_id = next(iter(owners), None)
+        router = replace(self.router, store=self.store, project_id=project_id)
+
+        def current_level() -> Classification:
+            # A pending call keeps the strictest level already seen for this input.
+            nonlocal classification
+            classification = self.store.effective_classification(
+                classification, session_id, project_id
+            )
+            return classification
+
+        dispatch_denial: PolicyViolation | None = None
+
+        def verify_dispatch(
+            route: Route, level: Classification, started_id: str, host: str
+        ) -> None:
+            # SDKs may retry and wrap hook exceptions as connection errors. Keep the
+            # audited decision for the logical attempt, including any further retries.
+            nonlocal dispatch_denial
+            if dispatch_denial is None:
+                if host != route.provider.endpoint_host:
+                    dispatch_denial = refusal("Model request destination changed", started_id)
+                elif current_level() != level or router.route(role, route.spec, level) != route:
+                    dispatch_denial = refusal(
+                        "Model disclosure authorization changed before dispatch", started_id
+                    )
+            if dispatch_denial is not None:
+                raise dispatch_denial
+
+        level = current_level()
+        try:
+            routes = router.require_chain(role, level)
+        except PolicyViolation as exc:
+            raise refusal(str(exc)) from None
         errors: list[str] = []
         previous_failure: tuple[str, str] | None = None
-        for route in self.router.chain(role, classification):
-            # Preserve configured retries. A different process may have raised the project
-            # classification while the preceding provider was processing its request.
+        for candidate in routes:
+            level = current_level()
+            route = router.route(role, candidate.spec, level)
+            if route is None:
+                if not router.chain(role, level):
+                    raise refusal(f"No authorized model for role '{role}' and '{level}' data")
+                continue
             if previous_failure:
-                classification = checked_level(classification)
-                if not self.router.allowed(route.spec, classification):
-                    continue
                 previous, failed_id = previous_failure
                 causation_id = self.store.append(
                     ev.ModelRouteFallback(role=role, previous=previous, next_model=str(route.spec)),
@@ -259,7 +312,8 @@ class ModelClient:
                     provider=route.spec.provider,
                     model=route.spec.model,
                     role=role,
-                    classification=classification,
+                    classification=level,
+                    disclosure_consent_id=route.disclosure_consent_id,
                     reasoning_effort=cast(ev.ReasoningEffort | None, effort),
                 ),
                 session_id=session_id,
@@ -267,13 +321,17 @@ class ModelClient:
                 causation_id=causation_id,
             )
             t0 = time.monotonic()
+            dispatch_denial = None
             try:
                 extra: dict[str, Any] = {}
                 if on_delta is not None:
                     extra["on_delta"] = on_delta
                 if effort is not None:
                     extra["effort"] = effort
-                message, usage = await self._call(route, messages, tools, **extra)
+                guarded = replace(
+                    route, before_send=partial(verify_dispatch, route, level, started.id)
+                )
+                message, usage = await self._call(guarded, messages, tools, **extra)
             except asyncio.CancelledError:
                 self.store.append(
                     ev.ModelCallFailed(
@@ -289,13 +347,14 @@ class ModelClient:
                 )
                 raise
             except Exception as exc:  # try the next route; never leak secrets
-                error = (
-                    f"{type(exc).__name__}: Vision-enabled model request failed"
-                    if self._images_for(route) is not None
-                    else redact(f"{type(exc).__name__}: {exc}")[:2000]
-                )
-                if route.provider.kind == "chatgpt":
+                if dispatch_denial is not None:
+                    error = str(dispatch_denial)
+                elif route.provider.kind == "chatgpt":
                     error = "ChatGPT plan request failed. Check your sign-in, selected model and plan limits in Models & accounts."
+                elif self._images_for(route) is not None:
+                    error = f"{type(exc).__name__}: Vision-enabled model request failed"
+                else:
+                    error = redact(f"{type(exc).__name__}: {exc}")[:2000]
                 errors.append(f"{route.spec}: {error}")
                 failed = self.store.append(
                     ev.ModelCallFailed(
@@ -321,7 +380,7 @@ class ModelClient:
                     provider=route.spec.provider,
                     model=route.spec.model,
                     role=role,
-                    classification=classification,
+                    classification=level,
                     cost_usd=cost or 0.0,
                     cost_known=cost is not None,
                     latency_ms=latency,
@@ -335,4 +394,6 @@ class ModelClient:
                 causation_id=started.id,
             )
             return Completion(message, route, call_id, usage, latency, cost)
+        if dispatch_denial is not None:
+            raise dispatch_denial
         raise ModelUnavailableError("; ".join(errors) or f"no route for {role}")

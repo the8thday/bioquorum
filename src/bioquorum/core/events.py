@@ -245,6 +245,39 @@ class ProjectSettingsChanged(EventPayload):
     patch: dict[str, Any]
 
 
+class ModelDisclosureDecision(EventPayload):
+    project_id: str
+    provider: str = Field(min_length=1)
+    endpoint_host: str = Field(min_length=1, pattern=r"^[^\s/@?#\\]+$")
+    classification: Classification
+    prior_revision: str | None = None
+    settings_revision: str | None = None
+
+
+@register
+class ModelDisclosureConsented(ModelDisclosureDecision):
+    event_type: ClassVar[str] = "model_disclosure_consented"
+
+
+@register
+class ModelDisclosureRevoked(ModelDisclosureDecision):
+    event_type: ClassVar[str] = "model_disclosure_revoked"
+
+
+class StaleDisclosureError(ValueError):
+    """A newer disclosure decision superseded the one being acted on."""
+
+
+@register
+class ModelDisclosureInvalidated(EventPayload):
+    event_type: ClassVar[str] = "model_disclosure_invalidated"
+    project_id: str
+    provider: str
+    grant_id: str
+    endpoint_host: str = Field(min_length=1, pattern=r"^[^\s/@?#\\]+$")
+    observed_host: str = Field(min_length=1, pattern=r"^[^\s/@?#\\]+$")
+
+
 @register
 class ProjectNoteSaved(EventPayload):
     event_type: ClassVar[str] = "project_note_saved"
@@ -472,7 +505,7 @@ class ModelCallStartedV1(EventPayload):
 
 
 @register
-class ModelCallStarted(ModelCallStartedV1):
+class ModelCallStartedV2(ModelCallStartedV1):
     """v2 (ADR-051): the reasoning effort actually sent; None = provider default."""
 
     schema_version: ClassVar[int] = 2
@@ -482,6 +515,19 @@ class ModelCallStarted(ModelCallStartedV1):
 @upgrader("model_call_started", 1)
 def _model_call_effort_default(payload: dict[str, Any]) -> dict[str, Any]:
     return {**payload, "reasoning_effort": None}
+
+
+@register
+class ModelCallStarted(ModelCallStartedV2):
+    """v3 (ADR-065): the exact owner grant used for a restricted disclosure."""
+
+    schema_version: ClassVar[int] = 3
+    disclosure_consent_id: str | None = None
+
+
+@upgrader("model_call_started", 2)
+def _model_call_consent_default(payload: dict[str, Any]) -> dict[str, Any]:
+    return {**payload, "disclosure_consent_id": None}
 
 
 @register

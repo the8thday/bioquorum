@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type R
 import type { DraftReference, PermissionMode, Project, ReasoningEffort, Snapshot, Turn } from "./types";
 
 import { Icon } from "./Icon";
+import { DisclosureButton, needsConsent } from "./ModelDisclosure";
 import type { Product } from "./Artifacts";
 
 function shortModel(spec: string) {
@@ -59,6 +60,8 @@ export function Composer({
   defaultWorker,
   models,
   classification,
+  disclosures = {},
+  openDisclosures,
   preset,
   mutate,
   report,
@@ -85,6 +88,8 @@ export function Composer({
   defaultWorker?: string | null;
   models: Project["worker_models"];
   classification: string;
+  disclosures?: Project["model_disclosures"];
+  openDisclosures?: (provider?: string) => void;
   record: Snapshot;
   example: Project["example"];
   preset: number;
@@ -178,6 +183,11 @@ export function Composer({
 
   function submitQuestion() {
     if (disabled) return;
+    const provider = effectiveModel.split(":")[0];
+    if (openDisclosures && needsConsent(disclosures[provider])) {
+      openDisclosures(provider);
+      return;
+    }
     if (chooseModel) {
       chooseModel();
       return;
@@ -492,21 +502,27 @@ export function Composer({
                 title="Worker model"
                 value={worker}
                 disabled={disabled}
-                onChange={(e) => setWorker(e.target.value)}
+                onChange={(e) => {
+                  const spec = e.target.value;
+                  setWorker(spec);
+                  const provider = (spec || defaultWorker || "").split(":")[0];
+                  if (needsConsent(disclosures[provider])) openDisclosures?.(provider);
+                }}
               >
                 <option value="">
                   {defaultWorker ? shortModel(defaultWorker) : "Role default"}
                 </option>
-                {models.map((m) => (
-                  <option key={m.spec} value={m.spec} disabled={!m.allowed}>
-                    {m.spec}
-                    {!m.allowed && " · unavailable for " + classification + " data"}
-                  </option>
-                ))}
+                {models.map((m) => {
+                  const pending = needsConsent(disclosures[m.spec.split(":")[0]]);
+                  return <option key={m.spec} value={m.spec} disabled={!m.allowed && !pending}>
+                    {m.spec}{pending ? " · consent required" : !m.allowed && " · unavailable for " + classification + " data"}
+                  </option>;
+                })}
               </select>
               <Icon name="chevron" />
             </label>
           )}
+          {openDisclosures && <DisclosureButton disclosures={disclosures} model={effectiveModel} open={openDisclosures}/>}
           {supportsReasoning && (
             <label className="composer-select effort-picker" title="Reasoning effort for this turn">
               <Icon name="sparkles" />

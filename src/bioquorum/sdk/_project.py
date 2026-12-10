@@ -7,6 +7,7 @@ from pathlib import Path
 
 from bioquorum.application import materials, programs, record, usage, verify, workspace
 from bioquorum.application.controls import ArchivedSessionError, ConflictError, ResearchControls
+from bioquorum.application.model_consent import reconcile_disclosure_hosts
 from bioquorum.core.ids import is_id, new_id
 from bioquorum.sdk._types import (
     Bundle,
@@ -66,6 +67,7 @@ async def open_project(path: str | Path) -> AsyncIterator["Project"]:
             stack.enter_context(workspace.project_lock(root))
             controls = ResearchControls(workspace.load(root))
             stack.callback(controls.store.db.engine.dispose)
+            reconcile_disclosure_hosts(controls.ws, controls.store)
             project = Project()
             project._controls = controls
             project._loop = asyncio.get_running_loop()

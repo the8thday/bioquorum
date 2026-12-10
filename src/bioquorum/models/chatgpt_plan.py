@@ -190,6 +190,17 @@ async def disconnect(*, proxy: str | None = None) -> dict:
         return {"revoked": confirmed}
 
 
+def account_request(request: httpx2.Request) -> bool:
+    """Recognize the SDK's separate credential refresh and key discovery calls."""
+    if request.url.scheme != "https" or request.url.host != "auth.openai.com":
+        return False
+    return (request.method == "GET" and request.url.path == "/.well-known/jwks.json") or (
+        request.method == "POST"
+        and request.url.path == "/api/accounts/oauth/token"
+        and request.headers.get("content-type") == "application/x-www-form-urlencoded"
+    )
+
+
 @asynccontextmanager
 async def transport(proxy: str | None = None):
     # The SDK owns token refresh. Serialize instances that share a rotating refresh token.

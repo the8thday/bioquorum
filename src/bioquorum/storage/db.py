@@ -27,7 +27,7 @@ from sqlalchemy.engine import Engine
 
 from bioquorum.storage.migrations import migrate
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 metadata = MetaData()
 
@@ -68,6 +68,18 @@ projects = Table(
     Column("model_policy", JSON, nullable=False),
     Column("env_id", String(64), nullable=True),
     Column("created_at", String(32), nullable=False),
+)
+
+model_disclosures = Table(
+    "model_disclosures",
+    metadata,
+    Column("id", String(26), primary_key=True),  # Latest researcher decision event.
+    Column("project_id", String(26), nullable=False),
+    Column("provider", Text, nullable=False),
+    Column("endpoint_host", Text, nullable=False),
+    Column("classification", String(16), nullable=False),
+    Column("granted", Boolean, nullable=False),
+    UniqueConstraint("project_id", "provider"),
 )
 
 sessions = Table(
@@ -229,6 +241,7 @@ audit_entries = Table(
 
 PROJECTION_TABLES: tuple[Table, ...] = (
     projects,
+    model_disclosures,
     programs,
     program_sessions,
     sessions,
@@ -310,7 +323,7 @@ class Database:
                 return
             query = select(schema_meta.c.value).where(schema_meta.c.key == "version")
             version = conn.execute(query).scalar_one_or_none()
-            if version not in ("1", "2", "3", str(SCHEMA_VERSION)):
+            if version not in ("1", "2", "3", "4", str(SCHEMA_VERSION)):
                 raise RuntimeError(f"Unsupported BioQuorum schema version: {version}")
             migrate(conn, baseline=version == "1")
             if version != str(SCHEMA_VERSION):

@@ -78,7 +78,7 @@ def model_client(ws: wsp.Workspace, store: EventStore) -> ModelClient:
 
         loader = load_figure
     return ModelClient(
-        Router(models),
+        Router.for_project(models, store, ws.project_id),
         store,
         cassette=cassette,
         image_loader=loader,

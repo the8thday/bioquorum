@@ -153,7 +153,29 @@ with TemporaryDirectory() as directory, socket.socket() as sock:
             chatgpt_plan.directory = lambda: Path(directory) / "test-accounts"
             os.environ["OPENAI_API_KEY"] = "offline-test-placeholder"
         project_library.library_root = lambda: Path(directory) / ".bioquorum" / "test-library"
-    if os.environ.get("BQ_TEST_INSTITUTIONAL"):
+    if os.environ.get("BQ_TEST_MODEL_DISCLOSURE"):
+        ws = init_project(
+            Path(directory), name="Consent fixture", classification=Classification.CONFIDENTIAL
+        )
+        ws.config.update(
+            {
+                "providers": {
+                    "lab": {
+                        "kind": "openai-compatible",
+                        "base_url": "https://offline.example.invalid/v1",
+                        "allowed_classifications": ["confidential"],
+                    }
+                },
+                "roles": {"worker": "lab:offline"},
+            }
+        )
+
+        def no_model(*args):
+            raise AssertionError("Reviewing model consent must never call a model")
+
+        controls = ResearchControls(ws, make_client=no_model)
+        controls.new_session("Remote model consent")
+    elif os.environ.get("BQ_TEST_INSTITUTIONAL"):
         project = init_project(Path(directory), classification=Classification.INTERNAL)
         project.config["institutional_sources"] = {
             name: {

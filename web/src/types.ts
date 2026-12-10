@@ -1,6 +1,21 @@
 export type ReasoningEffort = "low" | "medium" | "high";
 export type PermissionMode = "ask" | "auto" | "full";
 
+export interface ModelDisclosure {
+  provider: string;
+  endpoint_host: string;
+  classification: string;
+  local: boolean;
+  permitted_by_config: boolean;
+  requires_consent: boolean;
+  granted: boolean;
+  revision: string | null;
+  grant_id: string | null;
+  configured: boolean;
+  can_revoke: boolean;
+  granted_host: string | null;
+}
+
 export interface Project {
   first_pass?:boolean;
   literature_subtasks?:boolean;
@@ -10,8 +25,9 @@ export interface Project {
   classification: string;
   references?: boolean;
   plan_default?: boolean;
-  onboarding?: {worker:"ready"|"restricted"|"unconfigured"; model?:string|null; credential?:{name:string;state:"set"|"missing"|"not_required"|"unsupported"|"connected"|"sign_in"}|null; needs_local:boolean; disconnected:string[]};
+  onboarding?: {configured_worker?: string|null;worker:"ready"|"restricted"|"unconfigured"; model?:string|null; credential?:{name:string;state:"set"|"missing"|"not_required"|"unsupported"|"connected"|"sign_in"}|null; needs_local:boolean; disconnected:string[]};
   project_notes: boolean;
+  model_disclosures?: Record<string, ModelDisclosure>;
   worker_models: {spec: string; allowed: boolean; reasoning?: boolean}[];
   default_worker?: string | null;
   project_permissions?: {permission: string; target: string; scope: string}[];

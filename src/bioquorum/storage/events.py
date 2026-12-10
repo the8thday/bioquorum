@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 
 from sqlalchemy import func, literal_column, select
 from sqlalchemy.engine import Connection, Row
@@ -24,9 +25,79 @@ class InstitutionalClearanceError(ValueError):
     """The durable source floor or destination clearance would be violated."""
 
 
+@dataclass(frozen=True)
+class ModelDisclosureState:
+    project_classification: Classification
+    revision: str | None
+    endpoint_host: str | None
+    granted_level: Classification | None
+
+    def grant_for(self, endpoint_host: str, level: Classification) -> str | None:
+        if (
+            self.endpoint_host == endpoint_host
+            and self.granted_level is not None
+            and CLASSIFICATION_ORDER[level] <= CLASSIFICATION_ORDER[self.granted_level]
+        ):
+            return self.revision
+        return None
+
+
 class EventStore:
     def __init__(self, database: Database) -> None:
         self.db = database
+
+    def session_project_id(self, session_id: str) -> str | None:
+        sessions = schema.sessions
+        with self.db.connect() as conn:
+            return conn.scalar(select(sessions.c.project_id).where(sessions.c.id == session_id))
+
+    def model_disclosure_state(self, project_id: str, provider: str) -> ModelDisclosureState | None:
+        """Read the project's current level and latest disclosure in one snapshot."""
+        projects, decisions = schema.projects, schema.model_disclosures
+        query = (
+            select(
+                projects.c.classification,
+                decisions.c.id,
+                decisions.c.endpoint_host,
+                decisions.c.granted,
+                decisions.c.classification,
+            )
+            .select_from(
+                projects.outerjoin(
+                    decisions,
+                    (decisions.c.project_id == projects.c.id) & (decisions.c.provider == provider),
+                )
+            )
+            .where(projects.c.id == project_id)
+        )
+        with self.db.connect() as conn:
+            row = conn.execute(query).one_or_none()
+        if row is None:
+            return None
+        project_level, revision, host, granted, grant_level = row
+        return ModelDisclosureState(
+            Classification(project_level),
+            revision,
+            host,
+            Classification(grant_level) if granted else None,
+        )
+
+    def model_disclosure_grant(
+        self, project_id: str, provider: str, endpoint_host: str, classification: Classification
+    ) -> str | None:
+        state = self.model_disclosure_state(project_id, provider)
+        return state.grant_for(endpoint_host, classification) if state else None
+
+    def active_disclosure_providers(self, project_id: str) -> list[str]:
+        decisions = schema.model_disclosures
+        with self.db.connect() as conn:
+            return list(
+                conn.scalars(
+                    select(decisions.c.provider)
+                    .where(decisions.c.project_id == project_id, decisions.c.granted.is_(True))
+                    .order_by(decisions.c.provider)
+                )
+            )
 
     def effective_classification(
         self, declared: Classification, session_id: str | None, project_id: str | None = None
@@ -112,6 +183,14 @@ class EventStore:
                     positions[session_id] = self._next_seq(conn, session_id)
                 seq = positions[session_id]
                 positions[session_id] += 1
+                if isinstance(payload, ev.ModelDisclosureDecision):
+                    settings = self._revision(
+                        conn, payload.project_id, ev.ProjectSettingsChanged.event_type
+                    )
+                    if payload.settings_revision != (settings.id if settings else None):
+                        raise ValueError(
+                            "Project settings changed; review the current classification and destination"
+                        )
                 if isinstance(payload, ev.InstitutionalReadAuthorized):
                     current = conn.scalar(
                         select(schema.projects.c.classification).where(

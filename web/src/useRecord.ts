@@ -4,7 +4,7 @@ import type { Snapshot } from "./types";
 
 // The session view is keyed by session ID. Its stream, cursor and transient UI
 // are discarded together; reconnects always start from a recorded sequence.
-export function useRecord(base: string) {
+export function useRecord(base: string, refreshProject: () => Promise<void>) {
   const [record, setRecord] = useState<Snapshot | null>(null);
   const [connection, setConnection] = useState("");
   const [progress, setProgress] = useState("");
@@ -41,7 +41,10 @@ export function useRecord(base: string) {
         stream = new EventSource(base + "/events?" + params);
         stream.onopen = () => setConnection("Connected");
         stream.onerror = () => setConnection("Reconnecting…");
-        stream.addEventListener("change", () => {
+        stream.addEventListener("change", event => {
+          if (event.data === '"project_record_changed"') {
+            void refreshProject().catch(e => setError(errorMessage(e)));
+          }
           clearTimeout(timer);
           timer = setTimeout(() => refresh().catch(e => setError(errorMessage(e))), 100);
         });
@@ -60,7 +63,7 @@ export function useRecord(base: string) {
       window.removeEventListener("pagehide", disconnect);
       window.removeEventListener("pageshow", restore);
     };
-  }, [base, refresh]);
+  }, [base, refresh, refreshProject]);
   const full = useCallback(async () => {
     windowSize.current=Number.MAX_SAFE_INTEGER;
     await refresh();

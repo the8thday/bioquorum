@@ -1,8 +1,8 @@
 # BioQuorum 架构设计
 
-> 状态（2026-12-07）：本文随代码持续修订，不再单独编版本号。对应代码 `1.0.0rc1`（以 `pyproject.toml` 为准），承重决定记录至 ADR-068。标"（v1.6 设计）"的内容尚未实现：§6.10、§6.11，以及 ADR-065 至 067 涉及的条目。旧版存档：[v0.3](archive/ARCHITECTURE-v0.3-2026-11-17.md)、[v0.2](archive/ARCHITECTURE-v0.2-2026-11-13.md)、[v0.1](archive/ARCHITECTURE-v0.1-2026-11-11.md)。
+> 状态（2026-12-10）：本文随代码持续修订，不再单独编版本号。对应代码 `1.0.0rc1`（以 `pyproject.toml` 为准），承重决定记录至 ADR-068。标"（v1.6 设计）"的内容尚未实现：§6.10、§6.11，以及 ADR-066、067 涉及的条目。旧版存档：[v0.3](archive/ARCHITECTURE-v0.3-2026-11-17.md)、[v0.2](archive/ARCHITECTURE-v0.2-2026-11-13.md)、[v0.1](archive/ARCHITECTURE-v0.1-2026-11-11.md)。
 >
-> 2026-12-07 的改动：原则 10 与 §6.1、§6.7、§8 按 ADR-065 改为"高分级项目使用远端模型须有负责人的明示同意"（未实现，代码目前仍是硬拒绝）；原则 5、16 与 §6.10、§6.11 按 ADR-068 写明两类写入；§6.11 的候选分子改为候选、构建体、批次三层（ADR-067），性质测量写明实测阶梯与三条录入路径（ADR-066）；§2、§3 补上 `application/`、`sdk/`、`web/`，新增 §6.12；§2 的规则与 import-linter 的 10 条契约逐条对齐；§6.1、§6.7 的密钥引用按代码改为只支持 `env:NAME`；§6.6 主循环按 ADR-028 改为计划审批可选；§5.7、§8、§3 等处与代码不符的陈述一并更正。
+> 2026-12-07 的改动：原则 10 与 §6.1、§6.7、§8 按 ADR-065 改为"高分级项目使用远端模型须有负责人的明示同意"（1.6.0 已实现）；原则 5、16 与 §6.10、§6.11 按 ADR-068 写明两类写入；§6.11 的候选分子改为候选、构建体、批次三层（ADR-067），性质测量写明实测阶梯与三条录入路径（ADR-066）；§2、§3 补上 `application/`、`sdk/`、`web/`，新增 §6.12；§2 的规则与 import-linter 的 10 条契约逐条对齐；§6.1、§6.7 的密钥引用按代码改为只支持 `env:NAME`；§6.6 主循环按 ADR-028 改为计划审批可选；§5.7、§8、§3 等处与代码不符的陈述一并更正。
 >
 > 以下两段是 v0.4（2026-11-17）与 v0.3 的历史改动说明，保留备查。
 >
@@ -40,7 +40,7 @@
 7. 【承重】**大数据留在 kernel。** 模型只看摘要（形状、表头、统计量、缩略图），不看原始数据。
 8. 【承重】**后端只用 Python。** 前端是唯一例外（`web/`，ADR-029，见 §6.9）。
 9. 【可调】**依赖少而稳。** 每引入一个依赖都写明理由，核心依赖锁定版本。
-10. 【承重】**默认安全。** 零遥测；敏感操作需要授权；密钥永远不进入模型上下文；未经负责人明示同意的违规调用直接拒绝并记审计，不静默降级。同意只适用于模型路由，按"项目 × provider"给出，只有人能给（ADR-065，v1.6 设计；实现前一律拒绝）。工具、沙箱和跨组织传输的分级规则没有同意这条路。
+10. 【承重】**默认安全。** 零遥测；敏感操作需要授权；密钥永远不进入模型上下文；未经负责人明示同意的违规调用直接拒绝并记审计，不静默降级。同意只适用于模型路由，按"项目 × provider"给出，只有人能给（ADR-065）。工具、沙箱和跨组织传输的分级规则没有同意这条路。
 11. 【承重】**可测试优先。** 每一层都要能在不联网、不调模型、不启动真实 kernel 的情况下测试（见 §6.8）。做不到的设计不接受。
 12. 【承重】**结论在写出时绑定证据**（v0.2 起，ADR-014）。读者看到的数字来自证据库，不来自模型输出的字符；引用附带能在来源里逐字找到的原话。没绑定的内容显示为"仅为断言"。
 13. 【承重】**界面不持有不能从事件推出的状态**（v0.3 起，ADR-016）。CLI、MCP Server、Web、SDK 各入口走同一套 `application/` 调用（§6.12）。
@@ -208,6 +208,7 @@ Event(
 |---|---|
 | 项目 | `project_created`（v2 记录创建时的推荐开关，v1 项目沿用原设置） |
 | 项目设置与连接器检查 | `project_settings_changed`, `connector_checked` |
+| 远端模型披露 | `model_disclosure_consented`、`model_disclosure_revoked` 记录负责人的决定，`model_disclosure_invalidated` 记录打开项目时发现的端点主机变更 |
 | 更正与复核 | `claim_review_flagged`, `claim_review_cleared`, `recompute_started`, `recompute_finished` |
 | 研究决定与导出 | `decision_recorded`, `decision_revised`, `program_bundle_exported` |
 | 外部计算作业 | `compute_job_planned`, `compute_job_updated`, `compute_job_attached` |
@@ -346,8 +347,8 @@ reviewer = "local:<model>"              # 或 "auto"：按审查评测成绩选�
 
 - 【承重】角色集合为 `worker`、`reviewer`、`planner`、`summarizer`；v0.1 只要求前两个。`reviewer` 默认取审查评测成绩最好的模型，缺省回退到 worker；可选 `prefer_different_family = true`，成绩相近时优先不同家族（ADR-013，取代 ADR-011）。
 - 【可调】模型属性写在配置的 `[models."provider:model"]` 下（审查评测成绩、上下文长度等），由 `config.py` 读取；没有单独的能力矩阵模块。
-- 【承重】路由 `routing.py`：先按项目分级过滤 provider，再取角色配置，不可用时走回退链。没有任何允许的模型时抛出 `PolicyViolation` 并写审计，不降级。这是代码的现状。
-  - （v1.6 设计，ADR-065）项目分级高于 provider 默认允许的级别时，过滤条件改为"该项目 × provider 已有负责人的同意记录"：有同意则放行，没有则照旧拒绝并记审计。同意与撤销是事件，按项目 × provider 给一次；项目分级上调或端点主机变更后失效。只有人能在工作台或 CLI 里给出，`Full` 权限模式、Agent、子任务、SDK 都不能代为同意。回退链只包含已同意的 provider。`allowed_classifications` 的含义不变，工具的 `classification_floor` 不受影响。 `allowed_classifications` 是上限而非同意：本机（loopback）端点不需要同意，其余端点即使配置里列了该级别也要有同意记录；配置里没列的级别，同意也不能放行。
+- 【承重】路由 `routing.py` 按项目分级和 provider 的 `allowed_classifications` 过滤候选，再按角色配置选用主模型或回退模型。没有可用路由时抛出 `PolicyViolation` 并写审计。
+  - 按 ADR-065，高于远端默认级别的项目还须有负责人对该项目、provider、端点主机和分级的有效同意。工作台和 CLI 提供人发起的授权与撤销入口。SDK、子任务、其他模型角色及回退调用沿用同一检查。本机 loopback 端点按配置分级放行。每次使用授权的调用在 `model_call_started.disclosure_consent_id` 记录对应授权事件 ID。工具的 `classification_floor` 独立执行。
 - 【承重】`convert.py` 是规范消息格式与 Pydantic AI 类型之间唯一的转换点。
 - 【可调】tool call JSON 出错时修复或重试一次；重试仍失败则写 `model_call_failed`。
 - 实现要点（v0.1）：
@@ -486,7 +487,7 @@ ToolSpec(
 ### 6.7 策略层 `policy/`
 
 - 权限卡片：文件目录、代码执行、网络、连接器、外部 MCP。授权范围：一次 / 本会话 / 本项目 / 全局，可查看和撤销。
-- 分级与路由联动见 §6.1；分级与工具联动见 §6.4 的 `classification_floor`。高分级项目使用远端模型的同意（ADR-065，v1.6 设计）只作用于模型路由，不是权限卡片的一种：它不随 `Ask / Auto / Full` 模式变化，也不放宽工具的分级检查。
+- 分级与路由联动见 §6.1；分级与工具联动见 §6.4 的 `classification_floor`。高分级项目使用远端模型的同意（ADR-065）只作用于模型路由，不是权限卡片的一种：它不随 `Ask / Auto / Full` 模式变化，也不放宽工具的分级检查。
 - 审计是事件的投影（`audit_entries`），只追加；工作台有只读的审计页（ADR-026）。
 - 密钥通过 `env:NAME` 引用解析（`policy/secrets.py`；`keyring:` 尚不支持），解析后的值只存在于 provider 客户端对象里并登记打码，禁止出现在事件、日志、异常信息中。
 
@@ -609,7 +610,7 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 ## 8. 安全模型（摘要，完整内容见 SECURITY.md）
 
 - 威胁：模型生成的代码误删或篡改数据；prompt injection 经工具返回内容导致数据外泄；第三方依赖或 MCP 服务器被投毒。
-- 从 v0.1 起的防护：权限卡片 + 目录授权 + 审计 + untrusted 标记 + 分级路由硬拒绝。模型路由的硬拒绝在 v1.6 改为"未经负责人明示同意即拒绝"（ADR-065，尚未实现）；工具的分级检查仍是硬拒绝，没有同意这条路。
+- 从 v0.1 起的防护：权限卡片 + 目录授权 + 审计 + untrusted 标记 + 分级路由硬拒绝。模型路由的硬拒绝在 v1.6 改为"未经负责人明示同意即拒绝"（ADR-065）；工具的分级检查仍是硬拒绝，没有同意这条路。
   - v0.1 验收中实测到：worker 会在 `python_execute` 里用 `requests` 自己联网（下载全文），绕过 `invoke()` 的网络权限和分级检查。提示词里的要求不是安全控制，所以有了下一条。
 - **kernel 隔离（已实现，ADR-017，`runtime/sandbox.py`）**：kernel 在 bubblewrap 里启动，空网络命名空间，所有分级默认不能联网；项目目录可读写，数据目录和环境只读，其余不可见；环境变量清空后只设白名单；`.bioquorum/` 不可见，`bioquorum.toml` 和 `.git` 只读。隔离不可用时，`public` 项目带明确提示运行，`internal` / `confidential` 项目拒绝启动 kernel。`public` 项目可由用户在配置里明确开启 kernel 联网。每个 `run_started` 事件记录当次的隔离方式。完整边界见 [SECURITY.md](../SECURITY.md)。
 - 已补上的部分（ADR-026）：可选的 HTTPS 出站白名单代理（`bq egress`）、外部 stdio MCP 服务器的离线进程隔离（`isolated = true`）、macOS 上经 `[kernel] macos_sandbox` 显式启用的 `sandbox-exec`（运行记录显示 `seatbelt`）、容器镜像。这些都是 `runtime/`、`mcp/`、`policy/` 内部的实现，不改变其他层的接口。Windows 没有 kernel 沙箱。
@@ -713,7 +714,7 @@ CI 默认只跑不联网、不调模型、不启 kernel 的测试。任何新模
 | 062 | [外部作业中断后的派发与恢复](adr/062-compute-dispatch-recovery.md) |
 | 063 | [单人研发项目的全生命周期上下文](adr/063-project-lifecycle-context.md) |
 | 064 | [收窄到抗体发现：候选分子作为一等记录](adr/064-antibody-vertical.md)（取代 028 的范围条款、056 与 063 的交付顺序；第 2 条被 067 修订，第 3、5 条的"证据等级"被 066 修订） |
-| 065 | [高分级项目使用远端模型须有负责人的明示同意](adr/065-remote-model-consent.md)（修订原则 10 与 §6.1 的路由规则；未实现） |
+| 065 | [高分级项目使用远端模型须有负责人的明示同意](adr/065-remote-model-consent.md)（修订原则 10 与 §6.1 的路由规则） |
 | 066 | [实测数据的证据等级与录入](adr/066-measured-evidence-ladder.md)（修订 064 第 3、5 条；未实现） |
 | 067 | [候选分子的身份：候选、构建体、批次](adr/067-candidate-identity.md)（修订 064 第 2 条；未实现） |
 | 068 | [application 层的职责与两类写入](adr/068-application-layer.md) |

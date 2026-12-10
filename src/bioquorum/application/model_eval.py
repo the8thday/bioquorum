@@ -71,6 +71,7 @@ async def evaluate(ws: Workspace, store: EventStore, client: ModelClient) -> Non
                             Message.user(prompt),
                         ],
                         session_id=sid,
+                        project_id=ws.project_id,
                         classification=ws.classification,
                     )
                     reply = redact(response.message.text()).strip()
@@ -95,7 +96,9 @@ async def evaluate(ws: Workspace, store: EventStore, client: ModelClient) -> Non
 
 
 def results(ws: Workspace, store: EventStore) -> dict:
-    allowed = Router(ws.models_config()).worker_options(ws.classification)
+    allowed = Router.for_project(ws.models_config(), store, ws.project_id).worker_options(
+        ws.classification
+    )
     scores = {
         p["model"]: p["scores"]
         for e in store.read(None, types=["model_evaluated"])

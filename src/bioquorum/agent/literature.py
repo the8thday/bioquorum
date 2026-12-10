@@ -160,6 +160,7 @@ async def _lookup(
                 [Message.system(system), *conversation(past, source_labels=True)],
                 definitions,
                 session_id=sid,
+                project_id=ctx.project_id,
                 classification=ctx.classification,
                 causation_id=cause,
             )

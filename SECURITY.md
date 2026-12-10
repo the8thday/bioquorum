@@ -51,24 +51,20 @@ Configured stdio MCP commands can opt into offline isolation with `isolated = tr
 
 ### Data classification
 
-A project is `public`, `internal` or `confidential`. Model providers and tools declare the highest level they may receive. A call that would send data above that level is refused and logged; it is never rerouted to something weaker without telling you. By default remote model providers accept `public` and `internal`; only endpoints on your own machine accept `confidential`.
+A project is `public`, `internal` or `confidential`. Each model provider has an `allowed_classifications` ceiling. Remote endpoints default to `public` and `internal`. To use a remote model for a confidential project, the project owner must both configure that provider to accept `confidential` and explicitly consent to disclosure. This also applies to institution-hosted endpoints. Loopback inference requires only the configured clearance.
 
-**Planned change, not implemented: owner consent for remote models ([ADR-065](docs/adr/065-remote-model-consent.md), roadmap 1.6.0).** The paragraph above is what the code does today: model routing drops every provider that is not cleared for the project's classification, and when none is left the call fails with a policy violation. A provider's `allowed_classifications` in configuration is a ceiling on what that endpoint may receive, not a consent record. Today a remote endpoint listed for `confidential` is used without a prompt; once ADR-065 is implemented only loopback endpoints skip consent, and every other endpoint above the remote default needs a recorded consent even when the configuration lists that level. Nothing described below exists yet.
+For example, to make an existing OpenAI connection eligible, include the following setting in its provider section in `bioquorum.toml`:
 
-The decision is to let the project owner, and only the owner, choose to use a remote model for a project above that provider's declared level. The reason is practical: real antibody sequences are confidential, and a flat refusal pushes people either to a weaker local model or to labelling the project lower than it is, which also removes it from the audit trail.
+```toml
+[providers.openai]
+allowed_classifications = ["public", "internal", "confidential"]
+```
 
-What will change once it is implemented:
+In the workbench, open **Remote model access** beside the model selector, review the provider and endpoint, then choose **Allow for this project**. At a terminal, run `bq models consent openai` from the project directory. The choice covers all model roles using that provider in that project. Requests can include conversation messages, tool results, summaries and selected file excerpts. Large raw datasets stay in the project. The provider controls retention of anything it receives.
 
-- The first time a project above a remote provider's level would use that provider, the workbench shows a notice once per project and provider (not per turn). It states the classification, the provider and endpoint, what will be sent, and that retention by the provider is outside BioQuorum's control.
-- Consent and withdrawal are recorded as events. Consent can be withdrawn, and it lapses when the project's classification is raised or the provider's endpoint host changes. Withdrawal applies to later calls only; data already sent cannot be recalled.
-- Only a person can consent. `Full` permission mode, the agent, subtasks and the SDK cannot give it on the owner's behalf.
-- Fallback chains include only providers the owner has consented to.
+To withdraw, choose **Revoke consent** or run `bq models revoke openai`. Withdrawal applies to subsequent requests. Raising the project classification invalidates prior grants. Opening a project with a different endpoint host also expires the previous grant. Edits made and reverted entirely between opens are outside the project log. Every model role and fallback checks the current permission. The SDK uses existing grants. Only the workbench and the interactive CLI expose the grant action.
 
-What will not change:
-
-- Without consent the call is refused and logged, as today.
-- Classification limits on tools, the kernel sandbox, and authorization for cross-organization transfers are untouched. The consent covers model routing only.
-- A remote provider still sees what is sent to it. Consent records the owner's decision; it does not make the provider private.
+The project log records the decision, actor, timestamp, provider, host and classification. Use `bq db events` to find a grant ID and `bq models disclosures GRANT_ID` to list the associated call attempts, including after withdrawal. A started call records an attempt and does not establish that the provider received the request. Tool and connector clearances, kernel isolation and authorizations for cross-organization transfers have their own enforcement paths. [Remote model disclosure decision](docs/adr/065-remote-model-consent.md)
 
 ### HTTPS egress proxy
 

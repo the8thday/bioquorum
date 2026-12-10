@@ -26,7 +26,7 @@ from bioquorum.models.routing import Router
 from bioquorum.policy.classification import allows
 from bioquorum.policy.secrets import redact
 from bioquorum.runtime.sandbox import IsolationUnavailable
-from bioquorum.storage.events import InstitutionalClearanceError
+from bioquorum.storage.events import EventStore, InstitutionalClearanceError
 from bioquorum.tools.context import ToolContext
 from bioquorum.tools.invoke import invoke
 from bioquorum.tools.spec import ToolResult, ToolSpec
@@ -133,15 +133,16 @@ def snapshot(controls: ResearchControls) -> dict:
 
     ws = controls.ws
     revision, checks = project_state(controls)
-    models = ws.models_config()
-    options = model_setup.choices(models, ws.classification)
+    router = controls.model_router()
+    models = router.config
+    options = model_setup.choices(router, ws.classification)
     candidates = list(models.providers.values())
     if not models.roles.get(ModelRole.WORKER) and model_setup.OPENAI_MODEL in options:
         candidates.append(model_setup.provider(models, "openai"))
     refs = sorted(
         {p.api_key for p in candidates if re.fullmatch(r"env:[A-Za-z_][A-Za-z_0-9]*", p.api_key)}
     )
-    configured = Router(models).worker_options(ws.classification)
+    configured = router.worker_options(ws.classification)
     agent = ws.agent_options()
     values = {k: getattr(agent, k) for k in (*FLAGS, "binding_retries", "compact_at_bytes")}
     values.update(
@@ -168,11 +169,11 @@ def snapshot(controls: ResearchControls) -> dict:
         "providers": {
             p.name: {
                 "kind": p.kind,
-                "allowed": ws.classification in p.allowed_classifications,
+                "allowed": router.provider_access(p, ws.classification)[0],
             }
             for p in models.providers.values()
         },
-        "local_setup": model_setup.starter(models, ws.classification, "ollama:example"),
+        "local_setup": model_setup.starter(router, ws.classification, "ollama:example"),
         "project": {
             "name": ws.name,
             "instructions": ws.config.get("project", {}).get("instructions", ""),
@@ -223,7 +224,7 @@ def snapshot(controls: ResearchControls) -> dict:
     }
 
 
-def _validate(ws: Workspace, patch: dict[str, dict[str, Any]]) -> dict:
+def _validate(ws: Workspace, store: EventStore, patch: dict[str, dict[str, Any]]) -> dict:
     if not patch or patch.keys() - {
         "agent",
         "permissions",
@@ -249,7 +250,8 @@ def _validate(ws: Workspace, patch: dict[str, dict[str, Any]]) -> dict:
             raise ValueError("Project instructions are too long")
         details[key] = text.strip()
     models = ws.models_config()
-    options = Router(models).worker_options(ws.classification)
+    router = Router.for_project(models, store, ws.project_id)
+    options = router.worker_options(ws.classification)
     agent = patch.get("agent", {})
     if agent.keys() - {
         *FLAGS,
@@ -278,7 +280,7 @@ def _validate(ws: Workspace, patch: dict[str, dict[str, Any]]) -> dict:
         for spec in chain:
             if options.get(spec):
                 continue
-            if not model_setup.starter(models, ws.classification, spec):
+            if not model_setup.starter(router, ws.classification, spec):
                 raise ValueError("Select an allowed configured model")
             name = spec.partition(":")[0]
             if name not in models.providers:
@@ -345,12 +347,12 @@ def save(controls: ResearchControls, edit: SettingsEdit) -> dict:
             patch["profile"] = {"name": "custom"}
         if set(patch) == {"connection"}:
             patch = model_setup.connection_patch(
-                ws.models_config(), ws.classification, patch["connection"]
+                controls.model_router(), ws.classification, patch["connection"]
             )
             config = settings_overlay(ws.config, patch)
             replace(ws, config=config).models_config()
         else:
-            config = _validate(ws, patch)
+            config = _validate(ws, controls.store, patch)
     except WorkspaceError as exc:
         if "classification" in patch.get("project", {}):
             raise ValueError(str(exc)) from None

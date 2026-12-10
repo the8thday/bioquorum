@@ -180,6 +180,72 @@ async def test_classification_denial_stays_failed_without_a_model_call(tmp_path,
     assert not any(e.type == "model_call_started" for e in store.read(sid))
 
 
+async def test_sdk_uses_existing_consent_and_stops_after_withdrawal(tmp_path, monkeypatch):
+    from bioquorum.application.model_consent import disclosure_status, set_disclosure
+    from bioquorum.core.enums import Classification, ModelRole
+    from bioquorum.core.messages import Message
+    from bioquorum.models.client import ModelClient
+
+    ws = workspace.init_project(
+        tmp_path, classification=Classification.CONFIDENTIAL, use_recommended=False
+    )
+    (tmp_path / "bioquorum.toml").write_text(
+        '[providers.openai]\nallowed_classifications = ["confidential"]\n'
+        '[roles]\nworker = "openai:fixture"\nreviewer = "openai:fixture"\n'
+    )
+    ws = workspace.load(tmp_path)
+    store = EventStore(ws.database())
+    roles = []
+
+    async def offline(self, route, *args, **kwargs):
+        roles.append(route.role)
+        answer = '{"claims": []}' if route.role == ModelRole.REVIEWER else "Offline test."
+        return Message.assistant(answer), {
+            "input_tokens": 3,
+            "output_tokens": 2,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+        }
+
+    monkeypatch.setattr(ModelClient, "_call", offline)
+
+    async def run_turn():
+        async with open_project(tmp_path) as p:
+            sid = p.new_session("Private fixture")
+            turn = p.submit(sid, "Check this example")
+            return sid, await p.wait(sid, turn.id, timeout=4)
+
+    _, denied = await run_turn()
+    assert denied.error == "policy_denied" and not roles
+    notice = disclosure_status(ws, store, "openai")
+    grant = set_disclosure(
+        ws,
+        store,
+        "openai",
+        grant=True,
+        endpoint_host=notice["endpoint_host"],
+        classification=ws.classification,
+        prior_revision=notice["revision"],
+    )
+    sid, accepted = await run_turn()
+    assert accepted.status == "completed" and ModelRole.WORKER in roles
+    started = store.read(sid, types=["model_call_started"])
+    assert started and all(e.payload["disclosure_consent_id"] == grant["grant_id"] for e in started)
+    set_disclosure(
+        ws,
+        store,
+        "openai",
+        grant=False,
+        endpoint_host=notice["endpoint_host"],
+        classification=ws.classification,
+        prior_revision=grant["revision"],
+    )
+    roles.clear()
+    _, revoked = await run_turn()
+    assert revoked.error == "policy_denied" and not roles
+    assert len(store.read(None, types=["model_disclosure_consented"])) == 1
+
+
 async def test_context_waits_for_export_before_releasing_project(tmp_path, monkeypatch):
     from bioquorum.application import verify
 
@@ -353,3 +419,53 @@ async def test_cancelling_the_cancel_caller_still_finalizes_unstarted_turn(tmp_p
         next_turn = project.submit(sid, "Next")
         assert (await project.cancel(sid, next_turn.id)).status == "interrupted"
     assert len(EventStore(ws.database()).read(sid, types=["turn_finished"])) == 2
+
+
+async def test_sdk_reports_policy_denied_when_transport_retry_loses_disclosure(
+    tmp_path, monkeypatch
+):
+    import httpx2
+
+    from bioquorum.application.model_consent import disclosure_status, set_disclosure
+    from bioquorum.core.enums import Classification
+
+    level = Classification.CONFIDENTIAL
+    workspace.init_project(tmp_path, classification=level, use_recommended=False)
+    (tmp_path / "bioquorum.toml").write_text(
+        '[providers.lab]\nkind = "openai-compatible"\napi_key = "none"\n'
+        'base_url = "https://retry.test/v1"\nallowed_classifications = ["confidential"]\n'
+        '[roles]\nworker = "lab:m"\n'
+    )
+    ws = workspace.load(tmp_path)
+    store = EventStore(ws.database())
+
+    def decide(grant):
+        state = disclosure_status(ws, store, "lab")
+        set_disclosure(
+            ws,
+            store,
+            "lab",
+            grant=grant,
+            endpoint_host=state["endpoint_host"],
+            classification=level,
+            prior_revision=state["revision"],
+        )
+
+    decide(True)
+    sent = []
+
+    async def respond(_transport, request):
+        sent.append(request.url.host)
+        decide(False)
+        return httpx2.Response(503, headers={"retry-after-ms": "1"})
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", respond)
+    async with open_project(tmp_path) as project:
+        sid = project.new_session("Retry")
+        turn = project.submit(sid, "Test")
+        outcome = await project.wait(sid, turn.id, timeout=10)
+    assert sent == ["retry.test"]
+    assert outcome.status == "failed" and outcome.error == "policy_denied"
+    violations = [e for e in store.read(sid, types=["error"]) if e.payload["policy_violation"]]
+    [started] = store.read(sid, types=["model_call_started"])
+    assert len(violations) == 1 and violations[0].causation_id == started.id

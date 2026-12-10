@@ -5,8 +5,6 @@ from base64 import b64decode, b64encode
 
 import httpx2
 import pytest
-from openai import AsyncOpenAI
-from pydantic_ai.providers.openai import OpenAIProvider
 
 from bioquorum.core.enums import Classification, DataKind, MessageRole, ModelRole
 from bioquorum.core.hashing import sha256_bytes
@@ -20,7 +18,6 @@ from bioquorum.core.messages import (
 )
 from bioquorum.core.refs import DataRef
 from bioquorum.models import ModelClient, ModelsConfig, Router
-from bioquorum.models import registry as model_registry
 
 
 @pytest.mark.anyio
@@ -51,10 +48,10 @@ async def test_deepseek_tool_continuation_passes_the_required_reasoning_field(
 
     async with httpx2.AsyncClient(transport=httpx2.MockTransport(response)) as http:
 
-        def provider(**kwargs):
-            return OpenAIProvider(openai_client=AsyncOpenAI(http_client=http, **kwargs))
+        async def local_transport(_transport, request):
+            return await http.send(request)
 
-        monkeypatch.setattr(model_registry, "OpenAIProvider", provider)
+        monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", local_transport)
         config = ModelsConfig.from_dict(
             {
                 "providers": {"deepseek": {"base_url": "https://deepseek.test", "api_key": "none"}},
@@ -144,10 +141,10 @@ async def test_openai_adapter_sends_a_tool_figure_as_an_image(store, monkeypatch
 
     async with httpx2.AsyncClient(transport=httpx2.MockTransport(response)) as http:
 
-        def provider(**kwargs):
-            return OpenAIProvider(openai_client=AsyncOpenAI(http_client=http, **kwargs))
+        async def local_transport(_transport, request):
+            return await http.send(request)
 
-        monkeypatch.setattr(model_registry, "OpenAIProvider", provider)
+        monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", local_transport)
         cfg = ModelsConfig.from_dict(
             {
                 "providers": {"ollama": {"api": api}},

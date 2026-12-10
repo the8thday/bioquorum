@@ -572,3 +572,25 @@ async def test_task_list_clears_stale_permission_wait_on_resume(tmp_path):
     )
     (row,) = task_list(controls)
     assert row["status"] == "running"
+
+
+async def test_full_mode_explicit_worker_cannot_bypass_disclosure_and_denial_is_audited(tmp_path):
+    from bioquorum.core.enums import Classification
+
+    ws = init_project(tmp_path, classification=Classification.CONFIDENTIAL)
+    ws.config = {
+        "providers": {
+            "openai": {
+                "base_url": "https://example.test/v1",
+                "allowed_classifications": ["confidential"],
+            }
+        },
+        "roles": {"worker": "openai:chosen"},
+    }
+    controls = ResearchControls(ws)
+    sid = controls.new_session("Study")
+    with pytest.raises(ValueError):
+        controls.submit(sid, "Question", worker_model="openai:chosen", permission_mode="full")
+    errors = controls.store.read(sid, types=["error"])
+    assert len(errors) == 1 and errors[0].payload["policy_violation"] is True
+    assert not controls.store.read(sid, types=["turn_requested", "model_call_started"])

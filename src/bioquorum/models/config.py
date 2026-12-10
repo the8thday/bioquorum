@@ -23,10 +23,13 @@ when the client is built and is registered for redaction; it never enters events
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import os
+from dataclasses import dataclass, field, replace
+from ipaddress import ip_address
 from math import isfinite
 from typing import Any
-from urllib.parse import urlparse
+
+import httpx2
 
 from bioquorum.core.enums import Classification, ModelRole
 
@@ -40,7 +43,7 @@ KNOWN_KINDS: dict[str, tuple[str | None, str, str]] = {
     "ollama": ("http://localhost:11434/v1", "ollama", "chat"),
     "openai-compatible": (None, "", "chat"),
 }
-_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+OPENAI_BASE_URL = "https://api.openai.com/v1"
 REMOTE_DEFAULT = (Classification.PUBLIC, Classification.INTERNAL)
 
 
@@ -58,9 +61,36 @@ class ProviderConfig:
     api_key: str  # reference, e.g. "env:DEEPSEEK_API_KEY"; never the value itself
     allowed_classifications: tuple[Classification, ...]
 
+    _default_url: str = field(default=OPENAI_BASE_URL, repr=False)
+
+    @property
+    def inference_url(self) -> str:
+        """Resolve the configured or frozen environment default used by the SDK."""
+        return self.base_url if self.base_url is not None else self._default_url
+
+    @property
+    def endpoint_host(self) -> str:
+        """Canonical inference destination, excluding ports, paths and credentials."""
+        try:
+            url = httpx2.URL(self.inference_url)
+        except (ValueError, httpx2.InvalidURL):
+            raise ConfigError("Invalid model endpoint URL") from None
+        if url.scheme not in ("http", "https") or not url.raw_host or url.userinfo:
+            raise ConfigError("Use an HTTP(S) model endpoint without embedded credentials")
+        return url.raw_host.decode("ascii").lower()
+
     @property
     def is_local(self) -> bool:
-        return bool(self.base_url) and urlparse(self.base_url).hostname in _LOCAL_HOSTS
+        host = self.endpoint_host
+        if host == "localhost":
+            return True
+        try:
+            return ip_address(host).is_loopback
+        except ValueError:
+            return False
+
+    def requires_disclosure(self, classification: Classification) -> bool:
+        return classification not in REMOTE_DEFAULT and not self.is_local
 
     @classmethod
     def from_dict(cls, name: str, data: dict[str, Any]) -> ProviderConfig:
@@ -90,14 +120,21 @@ class ProviderConfig:
             raise ConfigError(
                 f"provider '{name}': api_key must be a reference like env:NAME, not a literal key"
             )
-        probe = cls(name, kind, base_url, family, data.get("api", default_api), api_key, ())
+        sdk_default = (
+            os.environ.get("OPENAI_BASE_URL") or OPENAI_BASE_URL
+            if kind == "openai"
+            else OPENAI_BASE_URL
+        )
+        probe = cls(
+            name, kind, base_url, family, data.get("api", default_api), api_key, (), sdk_default
+        )
         allowed = data.get("allowed_classifications")
         classes = (
             tuple(Classification(c) for c in allowed)
             if allowed is not None
             else (tuple(Classification) if probe.is_local else REMOTE_DEFAULT)
         )
-        return cls(name, kind, base_url, family, probe.api, api_key, classes)
+        return replace(probe, allowed_classifications=classes)
 
 
 @dataclass(frozen=True)

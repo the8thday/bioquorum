@@ -71,7 +71,9 @@ def batch_tool(
                                 "Specialist model has no configured price", is_error=True
                             )
                         try:
-                            worker = client.with_worker(profile.model, parent.classification)
+                            worker = client.with_worker(
+                                profile.model, parent.classification, session_id=parent.session_id
+                            )
                         except ValueError:
                             return ToolResult.text("Unavailable specialist model", is_error=True)
                     system += "\nProject specialist guidance:\n" + fence_untrusted(

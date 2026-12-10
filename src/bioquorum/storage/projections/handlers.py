@@ -9,11 +9,19 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+import httpx2
 from sqlalchemy import insert, literal_column, select, update
 from sqlalchemy.engine import Connection
 
 from bioquorum.core import events as ev
-from bioquorum.core.enums import Actor, FindingStatus, RunStatus, SessionStatus
+from bioquorum.core.enums import (
+    CLASSIFICATION_ORDER,
+    Actor,
+    Classification,
+    FindingStatus,
+    RunStatus,
+    SessionStatus,
+)
 from bioquorum.core.events import Event, EventPayload
 from bioquorum.core.status import VerificationStatus
 from bioquorum.storage import db as t
@@ -91,8 +99,102 @@ def _project_settings_changed(conn: Connection, e: Event, p: ev.ProjectSettingsC
         changes["name"] = details["display_name"]
     if "classification" in details:
         changes["classification"] = details["classification"]
+        previous = conn.scalar(
+            select(t.projects.c.classification).where(t.projects.c.id == p.project_id)
+        )
+        if (
+            previous is not None
+            and CLASSIFICATION_ORDER[Classification(details["classification"])]
+            > CLASSIFICATION_ORDER[Classification(previous)]
+        ):
+            conn.execute(
+                t.model_disclosures.update()
+                .where(t.model_disclosures.c.project_id == p.project_id)
+                .values(granted=False)
+            )
     if changes:
         conn.execute(t.projects.update().where(t.projects.c.id == p.project_id).values(**changes))
+    for provider, patch in p.patch.get("providers", {}).items():
+        if "base_url" in patch:
+            table = t.model_disclosures
+            scope = (table.c.project_id == p.project_id) & (table.c.provider == provider)
+            try:
+                host = httpx2.URL(patch["base_url"]).raw_host.decode("ascii").lower()
+            except (ValueError, TypeError, httpx2.InvalidURL):
+                host = ""
+            conn.execute(
+                table.update().where(scope, table.c.endpoint_host != host).values(granted=False)
+            )
+
+
+@_on(ev.ModelDisclosureConsented)
+@_on(ev.ModelDisclosureRevoked)
+def _model_disclosure(conn: Connection, e: Event, p: ev.ModelDisclosureDecision) -> None:
+    if e.session_id is not None or e.actor is not Actor.USER:
+        raise ValueError("Model disclosure requires a project-level researcher action")
+    level = conn.scalar(select(t.projects.c.classification).where(t.projects.c.id == p.project_id))
+    if level != p.classification:
+        raise ValueError("Project classification changed; reload model disclosure")
+    table = t.model_disclosures
+    scope = (table.c.project_id == p.project_id) & (table.c.provider == p.provider)
+    current = conn.execute(
+        select(table.c.id, table.c.endpoint_host, table.c.granted).where(scope)
+    ).one_or_none()
+    if (current.id if current else None) != p.prior_revision:
+        raise ev.StaleDisclosureError("Model disclosure changed; reload before confirming")
+    granted = isinstance(p, ev.ModelDisclosureConsented)
+    if not granted and (
+        not current or not current.granted or current.endpoint_host != p.endpoint_host
+    ):
+        raise ValueError("No active model disclosure for this host to revoke")
+    command = table.update().where(scope) if current else table.insert()
+    conn.execute(
+        command.values(
+            id=e.id,
+            project_id=p.project_id,
+            provider=p.provider,
+            endpoint_host=p.endpoint_host,
+            classification=p.classification.value,
+            granted=granted,
+        )
+    )
+    _audit(
+        conn,
+        e,
+        e.type,
+        p.provider,
+        {
+            "project_id": p.project_id,
+            "endpoint_host": p.endpoint_host,
+            "prior_revision": p.prior_revision,
+        },
+        classification=p.classification.value,
+    )
+
+
+@_on(ev.ModelDisclosureInvalidated)
+def _disclosure_invalidated(conn: Connection, e: Event, p: ev.ModelDisclosureInvalidated) -> None:
+    if (
+        e.actor is not Actor.SYSTEM
+        or e.session_id is not None
+        or p.observed_host == p.endpoint_host
+    ):
+        raise ValueError("An endpoint change requires a project-level system observation")
+    table = t.model_disclosures
+    result = conn.execute(
+        table.update()
+        .where(
+            table.c.project_id == p.project_id,
+            table.c.provider == p.provider,
+            table.c.id == p.grant_id,
+            table.c.endpoint_host == p.endpoint_host,
+            table.c.granted.is_(True),
+        )
+        .values(id=e.id, granted=False)
+    )
+    if result.rowcount != 1:
+        raise ev.StaleDisclosureError("Model disclosure changed before the endpoint observation")
+    _audit(conn, e, e.type, p.provider, p.model_dump(mode="json"))
 
 
 def _researcher_project_event(e: Event) -> None:
@@ -209,6 +311,23 @@ def _session_unarchived(conn: Connection, e: Event, p: ev.SessionUnarchived) -> 
 
 
 # ----------------------------------------------------------------- model calls & audit
+
+
+@_on(ev.ModelCallStarted)
+def _model_disclosure_call(conn: Connection, e: Event, p: ev.ModelCallStarted) -> None:
+    if p.disclosure_consent_id is not None:
+        _audit(
+            conn,
+            e,
+            "model_disclosure_call",
+            f"{p.provider}:{p.model}",
+            {
+                "role": p.role.value,
+                "call_id": p.call_id,
+                "disclosure_consent_id": p.disclosure_consent_id,
+            },
+            classification=p.classification.value,
+        )
 
 
 @_on(ev.ModelCallFinished)

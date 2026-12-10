@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from bioquorum.agent import Hooks
-from bioquorum.application import recovery, research
+from bioquorum.application import model_setup, recovery, research
 from bioquorum.application import workspace as wsp
 from bioquorum.core import events as ev
 from bioquorum.core.enums import Actor, Classification, ModelRole, PermissionClass, PermissionScope
@@ -222,31 +222,18 @@ class ResearchControls:
         )
         return child
 
+    def model_router(self) -> Router:
+        return Router.for_project(self.ws.models_config(), self.store, self.ws.project_id)
+
     def worker_models(self) -> list[dict]:
         if self.demo:
             return []
-        config = self.ws.models_config()
-        options = Router(config).worker_options(self.ws.classification)
-        return [
-            {
-                "spec": spec,
-                "allowed": allowed,
-                "reasoning": config.supports_reasoning_effort(spec),
-            }
-            for spec, allowed in options.items()
-        ]
+        return model_setup.worker_choices(self.model_router(), self.ws.classification)
 
     def default_worker(self) -> str | None:
-        """The worker the project routes to when a turn names none."""
         if self.demo:
             return None
-        try:
-            route = Router(self.ws.models_config()).resolve(
-                ModelRole.WORKER, self.ws.classification
-            )
-        except Exception:
-            return None
-        return str(route.spec)
+        return model_setup.default_worker(self.model_router(), self.ws.classification)
 
     def project_permissions(self) -> list[dict]:
         """Active project-level grants shown in the composer permission popover (ADR-051)."""
@@ -345,7 +332,7 @@ class ResearchControls:
         if worker_model is not None:
             if self.demo:
                 raise ValueError("The offline example uses its recorded models")
-            Router(self.ws.models_config()).select_worker(worker_model, self.ws.classification)
+            self.model_router().select_worker(worker_model, self.ws.classification, session_id=sid)
         if reasoning_effort is not None:
             if self.demo:
                 raise ValueError("The offline example uses its recorded models")
@@ -546,7 +533,7 @@ class ResearchControls:
         try:
             client = self.make_client(self.ws, self.store)
             if worker_model is not None:
-                client = client.with_worker(worker_model, self.ws.classification)
+                client = client.with_worker(worker_model, self.ws.classification, session_id=sid)
             if effort is not None:
                 client = client.with_reasoning(effort)
             remembered = session_grants(self.store.history(sid))

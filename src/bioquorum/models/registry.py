@@ -24,9 +24,9 @@ def build_model(route: Route, *, http_client: httpx2.AsyncClient | None = None) 
         raise ValueError("Use the managed ChatGPT plan transport")
     key = resolve_secret(p.api_key) or "none"  # local servers often ignore the key
     provider = (
-        OpenAIProvider(base_url=p.base_url, api_key=key, http_client=http_client)
+        OpenAIProvider(base_url=p.inference_url, api_key=key, http_client=http_client)
         if http_client is not None
-        else OpenAIProvider(base_url=p.base_url, api_key=key)
+        else OpenAIProvider(base_url=p.inference_url, api_key=key)
     )
     if p.api == "responses":
         return OpenAIResponsesModel(route.spec.model, provider=provider)
@@ -43,7 +43,7 @@ async def openai_model_ids(provider: ProviderConfig, proxy: str | None) -> list[
     try:
         async with httpx2.AsyncClient(proxy=proxy, trust_env=proxy is None, timeout=12) as http:
             client = OpenAIProvider(
-                base_url=provider.base_url, api_key=key, http_client=http
+                base_url=provider.inference_url, api_key=key, http_client=http
             ).client
             models = await client.with_options(max_retries=0, timeout=12).models.list()
             return sorted({model.id async for model in models if isinstance(model.id, str)})

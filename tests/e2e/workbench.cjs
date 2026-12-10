@@ -205,6 +205,39 @@ async function verifyConversation(page) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     }
+    if (process.env.BQ_TEST_MODEL_DISCLOSURE) {
+      const pending = {name: "Remote · consent required", exact: true};
+      const consented = {name: "Remote · consented", exact: true};
+      const dialog = page.getByRole("dialog", {name: "Remote model access"});
+      const draft = "Review these results";
+      await page.getByLabel("Research question").fill(draft);
+      await page.getByRole("button", {name: "Run research", exact: true}).click();
+      await dialog.waitFor();
+      assert.match(await dialog.innerText(), /offline\.example\.invalid/);
+      await dialog.getByRole("button", {name: "Allow for this project"}).click();
+      await dialog.getByRole("button", {name: "Revoke consent"}).waitFor();
+      await dialog.getByRole("button", {name: "Close", exact: true}).click();
+      assert.equal(await page.getByLabel("Research question").inputValue(), draft);
+      await page.reload();
+      await page.getByRole("button", consented).waitFor();
+      const other = await context.newPage();
+      await other.goto(page.url());
+      await other.getByRole("button", consented).waitFor();
+      await page.getByRole("button", consented).click();
+      await dialog.getByRole("button", {name: "Revoke consent"}).click();
+      await dialog.getByRole("button", {name: "Allow for this project"}).waitFor();
+      await other.getByRole("button", pending).waitFor();
+      await other.reload();
+      await other.getByRole("button", pending).waitFor();
+      const project = await (await other.request.get(new URL("/api/sessions", url).href)).json();
+      assert.equal(project.model_disclosures.lab.granted, false);
+      const audit = await (await other.request.get(new URL("/api/sessions/" + project.sessions[0].id + "/audit", url).href)).json();
+      assert.equal(audit.entries.some(entry => entry.type === "model_call_started"), false);
+      await other.close();
+      assert.deepEqual(errors, []);
+      console.log("Remote model consent, cross-tab revocation and reload passed");
+      return;
+    }
     if (process.env.BQ_TEST_TASKS) {
       const question = "First **question** in the background";
       await page.getByLabel("Research question").fill(question);

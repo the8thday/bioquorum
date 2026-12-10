@@ -9,7 +9,7 @@ from bioquorum.agent.context import conversation, estimated_tokens
 from bioquorum.application.controls import ConflictError, ResearchControls
 from bioquorum.core import events as ev
 from bioquorum.core.enums import ModelRole
-from bioquorum.models import ModelUnavailableError, Router
+from bioquorum.models import ModelUnavailableError
 from bioquorum.policy.classification import PolicyViolation
 from bioquorum.policy.permissions import PermissionPolicy
 from bioquorum.review.evidence import result_text, source_aliases
@@ -21,8 +21,8 @@ def view(controls: ResearchControls, sid: str, worker: str | None = None) -> dic
     ws = controls.ws
     options = ws.agent_options()
     events = controls.store.history(sid)
-    config = ws.models_config()
-    router = Router(config)
+    router = controls.model_router()
+    config = router.config
     if worker:
         router = router.select_worker(worker, ws.classification)
     routes = router.chain(ModelRole.WORKER, ws.classification)

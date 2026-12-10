@@ -18,10 +18,12 @@ from bioquorum.application import programs
 from bioquorum.application import workspace as wsp
 from bioquorum.application.controls import ResearchControls
 from bioquorum.cli.compute import app as compute_app
-from bioquorum.core.enums import Classification, ModelRole, PermissionClass
+from bioquorum.cli.models import app as models_app
+from bioquorum.cli.project import ProjectDir, load_project
+from bioquorum.core.enums import Classification, PermissionClass
 from bioquorum.mcp.replay import Cassette, record
 from bioquorum.mcp.server import build_server, serve_stdio
-from bioquorum.models import ConfigError, ModelUnavailableError, Router
+from bioquorum.models import ConfigError, ModelUnavailableError
 from bioquorum.policy.classification import PolicyViolation
 from bioquorum.runtime.sandbox import Isolation, IsolationUnavailable
 from bioquorum.storage.db import Database, default_db_path
@@ -39,6 +41,7 @@ project_app = typer.Typer(help="Create and inspect a project in the current dire
 program_app = typer.Typer(help="List and inspect research programs.")
 app.add_typer(program_app, name="program")
 app.add_typer(compute_app, name="compute")
+app.add_typer(models_app, name="models")
 mcp_app = typer.Typer(help="Serve BioQuorum tools over MCP.")
 app.add_typer(db_app, name="db")
 app.add_typer(project_app, name="project")
@@ -70,9 +73,6 @@ DbPath = Annotated[
 ]
 
 
-ProjectDir = Annotated[Path, typer.Option("--project", "-C", help="Project directory")]
-
-
 def _db(path: Path | None) -> Database:
     """Explicit --db, else the project's database if we are inside one, else the global one."""
     if path is not None:
@@ -81,17 +81,6 @@ def _db(path: Path | None) -> Database:
     if root is not None:
         return Database.at(root / wsp.STATE_DIR / "bioquorum.db")
     return Database.at(default_db_path())
-
-
-def _load(project: Path, owner: typer.Context | None = None) -> wsp.Workspace:
-    try:
-        ws = wsp.load(project)
-        if owner is not None:
-            owner.with_resource(wsp.project_lock(ws.root))
-        return ws
-    except wsp.WorkspaceError as exc:
-        err.print(f"[red]{exc}[/red]")
-        raise typer.Exit(1) from exc
 
 
 def _check_isolation(ws: wsp.Workspace) -> None:
@@ -172,7 +161,7 @@ def project_init(
 
 @project_app.command("show")
 def project_show(project: ProjectDir = Path(".")) -> None:
-    ws = _load(project)
+    ws = load_project(project)
     console.print(f"name            {ws.name}")
     console.print(f"id              {ws.project_id}")
     console.print(f"classification  {ws.classification}")
@@ -186,7 +175,7 @@ def program_list(project: ProjectDir = Path(".")) -> None:
     """List all research programs in the selected project."""
     typer.echo(
         json.dumps(
-            programs.list_programs(ResearchControls(_load(project))), ensure_ascii=False, indent=2
+            programs.list_programs(ResearchControls(load_project(project))), ensure_ascii=False, indent=2
         )
     )
 
@@ -195,53 +184,11 @@ def program_list(project: ProjectDir = Path(".")) -> None:
 def program_show(program_id: str, project: ProjectDir = Path(".")) -> None:
     """Show the program's sessions and the latest status of their claims."""
     try:
-        detail = programs.show(ResearchControls(_load(project)), program_id)
+        detail = programs.show(ResearchControls(load_project(project)), program_id)
     except LookupError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(detail, ensure_ascii=False, indent=2))
-
-
-models_app = typer.Typer(help="Inspect or evaluate model routing.", invoke_without_command=True)
-app.add_typer(models_app, name="models")
-
-
-@models_app.command("eval")
-def models_eval(ctx: typer.Context, project: ProjectDir = Path(".")) -> None:
-    """Run eight scored requests per eligible model using the configured providers."""
-    from bioquorum.application import model_eval, research
-    from bioquorum.storage.events import EventStore
-
-    source = ctx.get_parameter_source("project")
-    if source and source.name == "DEFAULT" and ctx.parent:
-        project = ctx.parent.params.get("project", project)
-    ws = _load(project, ctx)
-    store = EventStore(ws.database())
-    asyncio.run(model_eval.evaluate(ws, store, research.model_client(ws, store)))
-    typer.echo(json.dumps(model_eval.results(ws, store), indent=2))
-
-
-@models_app.callback()
-def models_show(ctx: typer.Context, project: ProjectDir = Path(".")) -> None:
-    """Show which model each role uses under this project's classification."""
-    if ctx.invoked_subcommand:
-        return
-    ws = _load(project)
-    try:
-        router = Router(ws.models_config())
-    except ConfigError as exc:
-        err.print(f"[red]{exc}[/red]")
-        raise typer.Exit(1) from exc
-    table = Table("role", "model chain (first is used)", "family")
-    for role in ModelRole:
-        routes = router.chain(role, ws.classification)
-        table.add_row(
-            role.value,
-            " -> ".join(str(r.spec) for r in routes) or "[red]none allowed[/red]",
-            routes[0].family if routes else "",
-        )
-    console.print(f"classification: {ws.classification}")
-    console.print(table)
 
 
 # ----------------------------------------------------------------- run & review
@@ -270,7 +217,7 @@ def run_cmd(
     """Ask a question, run tools, and review the resulting answer."""
     from bioquorum.cli.runner import run_question
 
-    ws = _load(project, ctx)
+    ws = load_project(project, ctx)
     _check_isolation(ws)
     try:
         code = asyncio.run(
@@ -313,7 +260,7 @@ def workbench_cmd(
 def skills_cmd(project: ProjectDir = Path(".")) -> None:
     """List available project skills without opening their bodies."""
 
-    ws = _load(project)
+    ws = load_project(project)
     enabled = ws.agent_options().skills
     console.print_json(
         data={
@@ -337,7 +284,7 @@ def note_cmd(
     from bioquorum.application import project_memory
     from bioquorum.application.controls import ResearchControls
 
-    controls = ResearchControls(_load(project, ctx if file is not None else None))
+    controls = ResearchControls(load_project(project, ctx if file is not None else None))
     try:
         if file is None:
             result = project_memory.snapshot(controls, session)
@@ -361,7 +308,7 @@ def rerun_cmd(
     from bioquorum.application.verify import rerun
 
     try:
-        result = asyncio.run(rerun(ResearchControls(_load(project, ctx)), session, claim))
+        result = asyncio.run(rerun(ResearchControls(load_project(project, ctx)), session, claim))
         console.print_json(data=result)
     except (ValueError, LookupError) as exc:
         err.print(str(exc), markup=False)
@@ -382,7 +329,7 @@ def replicate_cmd(
     from bioquorum.application.controls import ResearchControls
     from bioquorum.application.verify import BlindRequest, replicate, replication_quote
 
-    controls = ResearchControls(_load(project, ctx if request is not None else None))
+    controls = ResearchControls(load_project(project, ctx if request is not None else None))
     try:
         if request is None:
             result = replication_quote(controls, session, claim)
@@ -402,7 +349,7 @@ def export_cmd(ctx: typer.Context, session: str, project: ProjectDir = Path(".")
     from bioquorum.application.verify import bundle_file, export_bundle
 
     try:
-        controls = ResearchControls(_load(project, ctx))
+        controls = ResearchControls(load_project(project, ctx))
         result = asyncio.run(export_bundle(controls, session))
         console.print(str(bundle_file(controls, session, result["id"])), markup=False)
     except (ValueError, LookupError) as exc:
@@ -432,7 +379,7 @@ def review_cmd(
     from bioquorum.cli.runner import print_review, review_session
     from bioquorum.review import NothingToReviewError
 
-    ws = _load(project, ctx)
+    ws = load_project(project, ctx)
     sid = session or _latest_session(ws)
     if sid is None:
         err.print("[red]no sessions in this project[/red]")
@@ -478,7 +425,7 @@ def usage_cmd(session: str, project: ProjectDir = Path(".")) -> None:
     """Show recorded turn, session and project usage as JSON."""
     from bioquorum.application.usage import report
 
-    ws = _load(project)
+    ws = load_project(project)
     try:
         typer.echo(json.dumps(report(ws, EventStore(ws.database()), session)))
     except LookupError as exc:
@@ -491,7 +438,7 @@ def sessions_cmd(project: ProjectDir = Path(".")) -> None:
     """List this project's sessions, newest last."""
     from bioquorum.storage.rebuild import snapshot
 
-    ws = _load(project)
+    ws = load_project(project)
     table = Table("id", "created", "title")
     for r in sorted(snapshot(ws.database())["sessions"], key=lambda r: r["id"]):
         table.add_row(r["id"], r["created_at"][:19], r["title"])
@@ -523,7 +470,7 @@ def mcp_serve(
     ] = True,
 ) -> None:
     """Serve BioQuorum tools over stdio MCP (for Claude Code, opencode, ...)."""
-    ws = _load(project, ctx)
+    ws = load_project(project, ctx)
     _check_isolation(ws)
     asyncio.run(_serve(ws, allow or [], external))
 
@@ -571,7 +518,7 @@ def mcp_record(
     project: ProjectDir = Path("."),
 ) -> None:
     """Record a live MCP server's tools and some calls into a replay cassette."""
-    ws = _load(project)
+    ws = load_project(project)
     cfgs = {s.name: s for s in ws.mcp_servers()}
     if server not in cfgs:
         err.print(f"[red]no mcp server '{server}' in {wsp.CONFIG_FILE}[/red]")

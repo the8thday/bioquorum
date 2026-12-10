@@ -26,7 +26,14 @@ AUDIT_FIELDS: dict[str, tuple[str, ...]] = {
     "model_route_fallback": ("role", "previous", "next_model"),
     "subtask_started": ("task_id", "specialist"),
     "subtask_finished": ("task_id", "outcome"),
-    "model_call_started": ("provider", "model", "role", "classification", "reasoning_effort"),
+    "model_call_started": (
+        "provider",
+        "model",
+        "role",
+        "classification",
+        "reasoning_effort",
+        "disclosure_consent_id",
+    ),
     "model_call_finished": (
         "provider",
         "model",

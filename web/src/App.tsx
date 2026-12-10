@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage, figurePath, request, sessionPath } from "./api";
 import { Splitter, useSidebarLayout } from "./SidebarLayout";
 import { ResultViewer, type ResultItem } from "./ResultViewer";
@@ -7,6 +7,7 @@ import { Onboarding } from "./Onboarding";
 import { answerArtifact, Artifacts, Upload, type Product } from "./Artifacts";
 import { ActivityFeed } from "./Activity";
 import { Composer, permissionLabels } from "./Composer";
+import { DisclosureDialog } from "./ModelDisclosure";
 import { ComparisonsDialog } from "./Comparisons";
 import { EvidenceDialog, readEvidence } from "./Evidence";
 import { AnswerCard, TurnCard } from "./Record";
@@ -31,6 +32,7 @@ import type { Section } from "./Extensions";
 import plate from "./radiolaria.webp";
 
 type Modal = {kind: "inbox" | "tasks" | "new" | "fork" | "usage" | "context" | "permissions" | "research-tools" | "model-settings" | "chat-settings"} | {kind:"settings"; section?:SettingsSection} | {kind:"rename" | "archive"; id:string; title:string} | {kind:"preferences"; section:Section} | {kind: "audit"; data: Audit} | {kind: "note"; data: Note}
+  | {kind: "model-disclosure"; provider?: string}
   | {kind: "comparisons"; target?: {answer: string; claim: Claim}}
   | {kind: "evidence"; claimIds:string[]; item: TurnRef; data: Awaited<ReturnType<typeof readEvidence>>}
   | {kind: "replication"; path: string; estimate: Estimate};
@@ -83,6 +85,15 @@ export function App() {
   const [prefs,setPrefs] = useState<Preferences>(defaults);
   const navigation = useRef(0);
   const layout = useSidebarLayout();
+  const projectRead = useRef(0);
+  const refreshProject = useCallback(async () => {
+    const read = ++projectRead.current;
+    const view = navigation.current;
+    const project = await request<Project>("/api/sessions");
+    if (read === projectRead.current && view === navigation.current) {
+      setSelection(current => current && {...current, project});
+    }
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     Promise.all([request<Project>("/api/sessions", undefined, controller.signal),
@@ -108,13 +119,18 @@ export function App() {
     updateURL(id,home,leaveLine); setSelection({id, project, fill, draft});
     requestAnimationFrame(() => document.getElementById("session-name")?.focus());
   }
+  useEffect(() => {
+    const focus = () => { void refreshProject().catch(e => setError(errorMessage(e))); };
+    window.addEventListener("focus", focus);
+    return () => window.removeEventListener("focus", focus);
+  }, [refreshProject]);
   if (!selection) return <main><p role="status">{error || "Loading…"}</p></main>;
-  return <Session key={selection.id} layout={layout} {...selection} select={select} prefs={prefs} setPrefs={setPrefs}/>;
+  return <Session key={selection.id} layout={layout} {...selection} refreshProject={refreshProject} select={select} prefs={prefs} setPrefs={setPrefs}/>;
 }
 
-function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Selection & {layout:ReturnType<typeof useSidebarLayout>;prefs: Preferences; setPrefs: (value: Preferences) => void; select: (id: string, fill?: boolean,home?:boolean, draft?:string, leaveLine?:boolean) => Promise<void>}) {
+function Session({id, project, fill, draft, select, refreshProject, prefs, setPrefs,layout}: Selection & {refreshProject: () => Promise<void>; layout:ReturnType<typeof useSidebarLayout>;prefs: Preferences; setPrefs: (value: Preferences) => void; select: (id: string, fill?: boolean,home?:boolean, draft?:string, leaveLine?:boolean) => Promise<void>}) {
   const base = id ? sessionPath(id) : "";
-  const {record, refresh, earlier, full, connection, progress, error} = useRecord(base);
+  const {record, refresh, earlier, full, connection, progress, error} = useRecord(base, refreshProject);
   const transcript = useRef<HTMLDivElement>(null);
   const [anchor,setAnchor] = useState(location.hash.slice(1));
   const located = useRef("");
@@ -471,7 +487,7 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
       return request(sessionPath(session)+"/plan-draft",{question:q});
     }} initialDraft={quickDraft} executing={executing} connection={connection} upload={!project.example && <Upload base={base} resolveBase={home ? async()=>sessionPath(await prepareSession("")) : undefined}
       classification={project.classification} disabled={!!running || attachments.length >= 8}
-      onUpload={p => {attach(p);if(id) void refresh().catch(report);}}/>} openSettings={() => setModal({kind:"chat-settings"})} chooseModel={!project.example && project.onboarding && project.onboarding.worker!=="ready" && !worker ? ()=>setModal({kind:"model-settings"}) : undefined} attachments={attachments} setAttachments={setAttachments} refs={project.references || project.first_pass ? refs : []} setRefs={setRefs} literatureEnabled={project.literature_subtasks} planDefault={project.plan_default} worker={worker} setWorker={setWorker} effort={effort} setEffort={setEffort} permissionMode={permissionMode} setPermissionMode={setPermissionMode} defaultWorker={project.default_worker} record={record ?? emptyRecord} models={project.worker_models} classification={project.classification} example={project.example} preset={preset} report={report} mutate={mutate}/>}
+      onUpload={p => {attach(p);if(id) void refresh().catch(report);}}/>} openSettings={() => setModal({kind:"chat-settings"})} chooseModel={!project.example && project.onboarding && project.onboarding.worker!=="ready" && !worker ? ()=>setModal({kind:"model-settings"}) : undefined} attachments={attachments} setAttachments={setAttachments} refs={project.references || project.first_pass ? refs : []} setRefs={setRefs} literatureEnabled={project.literature_subtasks} planDefault={project.plan_default} worker={worker} setWorker={setWorker} effort={effort} setEffort={setEffort} permissionMode={permissionMode} setPermissionMode={setPermissionMode} disclosures={project.model_disclosures} openDisclosures={provider => setModal({kind:"model-disclosure", provider})} defaultWorker={project.default_worker ?? project.onboarding?.configured_worker} record={record ?? emptyRecord} models={project.worker_models} classification={project.classification} example={project.example} preset={preset} report={report} mutate={mutate}/>}
     <p id="message" role="status" aria-live="polite">{message || error}</p></div>
     {home && !project.example && <section className="home-launchpad" aria-label="Research starters">
       <div className="starter-grid">
@@ -511,6 +527,8 @@ function Session({id, project, fill, draft, select, prefs, setPrefs,layout}: Sel
       active={!!running || !!record?.pending_plan} archived={isArchived} example={!!project.example} close={close} fork={() => setModal({kind: "fork"})}/>}
     {modal?.kind === "preferences" && <WorkbenchSettings initial={modal.section} base={base} newProject={()=>{close();requestAnimationFrame(()=>document.getElementById("new-project")?.click());}} openModels={()=>setModal({kind:"model-settings"})} openProjectSettings={()=>setModal({kind:"settings"})} value={prefs} saved={setPrefs} close={close}/>}
     {modal?.kind === "research-tools" && <ResearchTools session={!!id} close={close} open={openTool}/>}
+    {modal?.kind === "model-disclosure" && <DisclosureDialog project={project.project} disclosures={project.model_disclosures ?? {}}
+      provider={modal.provider} close={close} refresh={refreshProject}/>}
     {(modal?.kind === "settings" || modal?.kind === "model-settings" || modal?.kind === "chat-settings") && <SettingsDialog initialSection={modal.kind==="settings" ? modal.section : undefined} removeProject={()=>{close();projectActions.current?.remove();}} modelsFirst={modal.kind==="model-settings"} quick={modal.kind === "chat-settings"} base={isArchived ? "" : base} close={close} saved={async () => {await select(id,false,!id); if (id) await refresh();}}/>}
     <InboxNotifications enabled={!!prefs.inbox_notifications} show={()=>setModal({kind:"inbox"})}/>
     {(modal?.kind === "tasks" || modal?.kind === "inbox") && <Tasks inbox={modal.kind==="inbox"} close={close} open={(sid,target)=>{
