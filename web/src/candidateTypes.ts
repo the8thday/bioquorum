@@ -23,19 +23,39 @@ export type Measurement = Owned & {
   method:string; conditions:string; material_version_id?:string; run_id?:string; locator:string;
   kind:"measured" | "computed" | "predicted"; normalized_value:string; normalized_unit:string;
   unit_normalized:boolean;
+  evidence_grade:EvidenceGrade | null; attribution_status:"pending" | "confirmed" | "excluded";
+  needs_review:boolean; review_reasons:string[]; import_id?:string; mapping_id?:string;
+  page?:number; quote?:string; normalized_method?:string;
+  recalculations?:{raw_material_version_id:string; run_id:string; value_name:string; value:number; unit:string;
+    tolerance:number; tolerance_unit:string; matched:boolean;event_id:string}[];
+  agreements?:{other_measurement_id:string; tolerance:number; tolerance_unit:string; independence:"batch"|"orthogonal";
+    orthogonal_reason?:string;matched:boolean;event_id:string}[];
   source_hash?:string; source_event_id?:string; proposal_id?:string; attribution_reason?:string;
 };
 export const kindNames = {measured:"Measured", computed:"Computed", predicted:"Predicted"};
 export type Proposal = Measurement & {status:"pending" | "confirmed"; measurement_id?:string};
-type Material = {id:string; name:string; version:number; program_id:string; status:string; content_available:boolean};
+type Material = {id:string; name:string; version:number; program_id:string; status:string; kind:string; content_available:boolean};
 type Run = {id:string; session_id:string; values:{name:string;value:number;unit?:string}[]};
 type History = {
   event_id:string; type:string; actor:string; recorded_at:string; candidate_id?:string;
-  target_id?:string; reason?:string; status?:CandidateStatus; construct_id?:string; batch_id?:string;
+  target_id?:string; reason?:string; status?:CandidateStatus;
+  import_id?:string; mapping_id?:string;
+  assignments?:{measurement_id:string;candidate_id:string;property_name:string}[];
+  decisions?:{measurement_id:string;candidate_id?:string;property_name?:string;action:string;reason?:string}[]; construct_id?:string; batch_id?:string;
   override_reason?:string; parent_ids?:string[]; measurement_id?:string; proposal_id?:string;
 };
+export type EvidenceGrade = "unsourced" | "sourced" | "recomputable" | "independently_concordant";
+export type ColumnMapping = {
+  id:string; template:string; version:number; sheet:string; columns:Record<string,string>;
+  defaults:Record<string,string>;
+};
+export type RejectedRow = {row:string | number; reason:string};
+export type MeasuredImport = {
+  id:string; material_version_id:string; mode:"table" | "pdf" | "scan"; mapping_id?:string;
+  measurement_ids:string[]; rejected:string[];
+};
 export type CandidateLedgerData = {
-  revision:string | null; candidates:Candidate[]; constructs:Construct[]; batches:Batch[];
+  revision:string | null; mappings:ColumnMapping[]; imports:MeasuredImport[]; candidates:Candidate[]; constructs:Construct[]; batches:Batch[];
   aliases:(Owned & {name:string;source:string})[]; measurements:Measurement[]; proposals:Proposal[];
   alias_conflicts:{name:string; candidate_ids:string[]}[];
   sequence_conflicts:{sequence_hash:string; construct_ids:string[]; candidate_ids:string[]}[];

@@ -50,6 +50,7 @@ jobs:
       - run: BQ_TEST_INSTITUTIONAL=1 npm test --prefix tests/e2e
       - run: BQ_TEST_MATERIALS=1 npm test --prefix tests/e2e
       - run: BQ_TEST_CANDIDATES=1 npm test --prefix tests/e2e
+      - run: BQ_TEST_MEASURED=1 npm test --prefix tests/e2e
       - run: BQ_TEST_SCENARIO_D=1 npm test --prefix tests/e2e
       - name: Prepare and verify the HER2 research example
         run: |

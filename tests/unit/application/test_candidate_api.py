@@ -73,3 +73,30 @@ async def test_candidate_detail_resolves_a_merged_id_and_rejects_missing_records
         assert detail["candidate"]["id"] == primary
         assert any(e.get("reason") == "Same sample" for e in detail["history"])
         assert (await http.get("/api/candidates/missing")).status_code == 404
+
+
+async def test_measured_commands_check_origin_deny_forged_grades_and_return_snapshot(tmp_path):
+    controls = ResearchControls(workspace.init_project(tmp_path))
+    app = create_app(controls, HOST)
+    route = "/api/candidates/measured"
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url=ORIGIN) as http:
+        mapping = dict(
+            op="confirm_mapping",
+            prior_revision=None,
+            template="CRO binding",
+            version=1,
+            sheet="",
+            columns={"candidate": "Clone", "value": "Response"},
+            defaults={"property": "titer", "method": "ELISA", "unit": "nM"},
+        )
+        assert (await http.post(route, json=mapping)).status_code == 403
+        http.headers["Origin"] = ORIGIN
+        assert (
+            await http.post(route, json=mapping | {"evidence_grade": "sourced"})
+        ).status_code == 400
+        accepted = await http.post(route, json=mapping)
+        assert accepted.status_code == 200, accepted.text
+        snapshot = accepted.json()["snapshot"]
+        assert accepted.headers["cache-control"] == "no-store"
+        assert snapshot["mappings"][0]["template"] == "CRO binding"
+        assert (await http.get("/api/candidates")).json()["revision"] == snapshot["revision"]

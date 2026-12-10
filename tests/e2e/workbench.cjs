@@ -205,6 +205,11 @@ async function verifyConversation(page) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     }
+    if (process.env.BQ_TEST_MEASURED) {
+      await require("./measured.cjs")(page);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.env.BQ_TEST_CANDIDATES) {
       await require("./candidates.cjs")(page);
       assert.deepEqual(errors, []);

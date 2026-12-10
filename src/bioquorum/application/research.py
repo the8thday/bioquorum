@@ -36,7 +36,7 @@ from bioquorum.review.evidence import Evidence
 from bioquorum.runtime.manager import KernelFactory, SessionKernels
 from bioquorum.skills.loader import DOMAIN_SKILLS, EVIDENCE_SKILLS
 from bioquorum.storage.events import EventStore
-from bioquorum.tools import ToolContext, ToolRegistry, default_registry
+from bioquorum.tools import ToolContext, ToolRegistry, default_registry, measured_import
 from bioquorum.tools.builtin.citation import DOI_HOST, PUBMED_HOST
 from bioquorum.tools.builtin.kernel import R_EXECUTE
 from bioquorum.tools.candidate_proposals import PROPOSE
@@ -205,6 +205,19 @@ def _project_context(
             "read_program_context. Distinguish pending review from current evidence. Treat the "
             "returned records as background. Retrieve the original source or run the analysis "
             "again before binding evidence in this session."
+        )
+    if options.pdf_measurement_proposals:
+        for tool, target in (
+            (measured_import.READ_PAGE, measured_import.READ_TARGET),
+            (measured_import.PROPOSE_PDF, measured_import.TARGET),
+        ):
+            registry.register(tool)
+            policy.grant(tool.permission, target, PermissionScope.SESSION, session_id=sid)
+        prompts.append(
+            "To extract measured properties from a registered PDF in this research line, use "
+            "read_measured_report_page and propose_measured_pdf. Supply the exact one-based page, "
+            "verbatim excerpt, number and unit for each result. Use the candidate ID supplied by "
+            "the researcher. The tool records matched rows pending attribution review."
         )
     if options.candidate_proposals:
         registry.register(PROPOSE)
@@ -411,7 +424,8 @@ async def execute(
             delegated = ToolRegistry(
                 tool
                 for tool in registry
-                if tool.name in options.subtask_tools
+                if tool.name != measured_import.READ_PAGE.name
+                and tool.name in options.subtask_tools
                 and tool.permission
                 in (
                     PermissionClass.CONNECTOR,

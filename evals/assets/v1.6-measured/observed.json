@@ -1,0 +1,180 @@
+{
+  "development": {
+    "table": {
+      "matched": 2,
+      "returned": 2,
+      "expected": 2,
+      "rejections": [
+        {
+          "row": "CSV!B4",
+          "reason": "Candidate identifier is unknown or ambiguous"
+        }
+      ]
+    },
+    "dev-binding": {
+      "raw_extraction": {
+        "matched": 3,
+        "returned": 3,
+        "expected": 3
+      },
+      "raw_attribution": {
+        "matched": 3,
+        "returned": 3,
+        "expected": 3
+      },
+      "off": {
+        "extraction": {
+          "matched": 0,
+          "returned": 0,
+          "expected": 3
+        },
+        "attribution": {
+          "matched": 0,
+          "returned": 0,
+          "expected": 3
+        },
+        "rejections": []
+      },
+      "on": {
+        "extraction": {
+          "matched": 3,
+          "returned": 3,
+          "expected": 3
+        },
+        "attribution": {
+          "matched": 3,
+          "returned": 3,
+          "expected": 3
+        },
+        "rejections": []
+      }
+    },
+    "dev-yield": {
+      "raw_extraction": {
+        "matched": 2,
+        "returned": 2,
+        "expected": 2
+      },
+      "raw_attribution": {
+        "matched": 2,
+        "returned": 2,
+        "expected": 2
+      },
+      "off": {
+        "extraction": {
+          "matched": 0,
+          "returned": 0,
+          "expected": 2
+        },
+        "attribution": {
+          "matched": 0,
+          "returned": 0,
+          "expected": 2
+        },
+        "rejections": []
+      },
+      "on": {
+        "extraction": {
+          "matched": 2,
+          "returned": 2,
+          "expected": 2
+        },
+        "attribution": {
+          "matched": 2,
+          "returned": 2,
+          "expected": 2
+        },
+        "rejections": []
+      }
+    }
+  },
+  "heldout": {
+    "table": {
+      "matched": 2,
+      "returned": 2,
+      "expected": 2,
+      "rejections": [
+        {
+          "row": "Concentration!B4",
+          "reason": "Mapped cell contains a formula or unsupported Excel type"
+        }
+      ]
+    },
+    "holdout-dilution": {
+      "raw_extraction": {
+        "matched": 2,
+        "returned": 2,
+        "expected": 2
+      },
+      "raw_attribution": {
+        "matched": 2,
+        "returned": 2,
+        "expected": 2
+      },
+      "off": {
+        "extraction": {
+          "matched": 0,
+          "returned": 0,
+          "expected": 2
+        },
+        "attribution": {
+          "matched": 0,
+          "returned": 0,
+          "expected": 2
+        },
+        "rejections": []
+      },
+      "on": {
+        "extraction": {
+          "matched": 2,
+          "returned": 2,
+          "expected": 2
+        },
+        "attribution": {
+          "matched": 2,
+          "returned": 2,
+          "expected": 2
+        },
+        "rejections": []
+      }
+    },
+    "holdout-release": {
+      "raw_extraction": {
+        "matched": 3,
+        "returned": 3,
+        "expected": 3
+      },
+      "raw_attribution": {
+        "matched": 3,
+        "returned": 3,
+        "expected": 3
+      },
+      "off": {
+        "extraction": {
+          "matched": 0,
+          "returned": 0,
+          "expected": 3
+        },
+        "attribution": {
+          "matched": 0,
+          "returned": 0,
+          "expected": 3
+        },
+        "rejections": []
+      },
+      "on": {
+        "extraction": {
+          "matched": 3,
+          "returned": 3,
+          "expected": 3
+        },
+        "attribution": {
+          "matched": 3,
+          "returned": 3,
+          "expected": 3
+        },
+        "rejections": []
+      }
+    }
+  }
+}

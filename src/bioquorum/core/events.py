@@ -42,8 +42,14 @@ from bioquorum.core.enums import (
 from bioquorum.core.hypotheses import HypothesisEdit
 from bioquorum.core.ids import id_time, new_id, utc_now
 from bioquorum.core.institution import SourceMetadata
+from bioquorum.core.measured import (
+    AttributionDecision,
+    ImportedMeasurement,
+    ReportMode,
+    ToleranceNumber,
+)
 from bioquorum.core.messages import Message, OpaqueBytes, ToolResultPart
-from bioquorum.core.refs import ClaimRef, DataRef, NamedValue
+from bioquorum.core.refs import ClaimRef, DataRef, NamedValue, Sha256
 from bioquorum.core.selections import ArtifactSelection
 from bioquorum.core.status import StatusTrigger, VerificationStatus
 from bioquorum.core.verification import (
@@ -271,9 +277,12 @@ class ModelDisclosureRevoked(ModelDisclosureDecision):
     event_type: ClassVar[str] = "model_disclosure_revoked"
 
 
-class CandidateLedgerEvent(EventPayload):
+class LedgerEdit(EventPayload):
     project_id: str
     prior_revision: str | None
+
+
+class CandidateLedgerEvent(LedgerEdit):
     candidate_id: Label
 
 
@@ -375,6 +384,88 @@ class CandidateMeasurementAttributed(CandidateLedgerEvent):
     construct_id: Label | None = None
     batch_id: Label | None = None
     reason: Description
+
+
+@register
+class MeasuredMappingConfirmed(LedgerEdit):
+    event_type: ClassVar[str] = "measured_mapping_confirmed"
+    mapping_id: Label
+    template: Label
+    version: int = Field(ge=1, strict=True)
+    sheet: str = Field(default="", max_length=180)
+    columns: dict[Label, Label] = Field(min_length=1, max_length=16)
+    defaults: dict[Label, Label] = Field(default_factory=dict, max_length=16)
+
+    @model_validator(mode="after")
+    def mapped_roles(self) -> Self:
+        required_columns = {"candidate", "value"}
+        constants = {"property", "unit", "method", "conditions"}
+        known = required_columns | constants | {"construct", "batch"}
+        if (
+            not required_columns.issubset(self.columns)
+            or set(self.columns) - known
+            or set(self.defaults) - constants
+            or set(self.columns) & set(self.defaults)
+            or not {"property", "unit", "method"}.issubset(
+                self.columns.keys() | self.defaults.keys()
+            )
+            or len(set(self.columns.values())) != len(self.columns)
+        ):
+            raise ValueError("Provide distinct mapped headers and one source per required field")
+        return self
+
+
+@register
+class MeasuredReportImported(LedgerEdit):
+    event_type: ClassVar[str] = "measured_report_imported"
+    import_id: Label
+    material_version_id: Label
+    source_hash: Sha256
+    mode: ReportMode
+    mapping_id: Label | None = None
+    request_key: Label | None = None
+    rows: list[ImportedMeasurement] = Field(max_length=2000)
+    rejected: list[Description] = Field(default_factory=list, max_length=2000)
+
+    @model_validator(mode="after")
+    def source_locations(self) -> Self:
+        if (self.mode == "table") != bool(self.mapping_id):
+            raise ValueError("Only a table import binds a confirmed column mapping")
+        for row in self.rows:
+            if self.mode == "pdf":
+                if not row.page or not (row.quote and row.quote.strip()):
+                    raise ValueError("A PDF import requires the verified page and exact quote")
+            elif row.page is not None or row.quote is not None:
+                raise ValueError("Only a verified text PDF can carry a quoted page")
+        return self
+
+
+@register
+class MeasuredAttributionReviewed(LedgerEdit):
+    event_type: ClassVar[str] = "measured_attribution_reviewed"
+    import_id: Label
+    decisions: list[AttributionDecision] = Field(min_length=1, max_length=2000)
+
+
+@register
+class MeasuredRecalculationLinked(LedgerEdit):
+    event_type: ClassVar[str] = "measured_recalculation_linked"
+    measurement_id: Label
+    raw_material_version_id: Label
+    run_id: Label
+    value_name: Label
+    tolerance: ToleranceNumber
+    tolerance_unit: Label
+
+
+@register
+class MeasuredAgreementChecked(LedgerEdit):
+    event_type: ClassVar[str] = "measured_agreement_checked"
+    measurement_id: Label
+    other_measurement_id: Label
+    tolerance: ToleranceNumber
+    tolerance_unit: Label
+    orthogonal_reason: Description | None = None
 
 
 class StaleDisclosureError(ValueError):

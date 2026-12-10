@@ -1,0 +1,14 @@
+{
+  "development": {
+    "file": "release-dev.csv", "sheet": "",
+    "columns": {"candidate": "Clone", "value": "Reading", "unit": "Units"},
+    "defaults": {"method": "SPR", "property": "KD"},
+    "gold": [["Clone A7", 5.2, "nM", "B2"], ["Clone B2", 0.018, "uM", "B3"]]
+  },
+  "heldout": {
+    "file": "release-holdout.xlsx", "sheet": "Concentration",
+    "columns": {"candidate": "Product", "value": "Lot concentration", "unit": "Unit"},
+    "defaults": {"method": "UV280", "property": "Yield"},
+    "gold": [["Reed", 1.24, "mg/mL", "B2"], ["Cinder", 0.86, "mg/mL", "B3"]]
+  }
+}

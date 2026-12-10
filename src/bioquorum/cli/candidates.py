@@ -1,5 +1,6 @@
 """Researcher commands for the project-wide antibody candidate ledger."""
 
+import asyncio
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -85,3 +86,23 @@ def apply_command(ctx: typer.Context, command: Path, project: ProjectDir = Path(
 def schema() -> None:
     """Show the accepted JSON edit types and their fields."""
     _print(candidates.command_schema())
+
+
+@app.command("measured")
+def apply_measured(ctx: typer.Context, command: Path, project: ProjectDir = Path(".")) -> None:
+    """Import a report or apply a measured-evidence decision from a JSON file."""
+    from bioquorum.application import measured
+
+    with _controls(project, ctx) as controls:
+        payload = json.loads(command.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("Supply one JSON command from 'bq candidate measured-schema'.")
+        _print(asyncio.run(measured.execute(controls, payload)))
+
+
+@app.command("measured-schema")
+def measured_schema() -> None:
+    """List accepted report import and evidence review commands."""
+    from bioquorum.application import measured
+
+    _print(measured.command_schema())

@@ -12,7 +12,7 @@ type Comparison = {
 };
 type Operation = {id:string; session_id:string|null; status:string; reason?:string; repair_prompt?:string; comparisons:Comparison[]};
 type Entry = {id:string; event_id:string; current?:boolean; unit?:string|null; name?:string; text?:string; value?:string|number; language?:string; hash?:string; session_id?:string};
-type Dependencies = Record<"runs"|"values"|"figures"|"claims"|"decisions"|"bundles",Entry[]> & {unverified_bundles?:string[]; ambiguous_inputs?:{run_id:string;path:string;candidate_versions:string[]}[]};
+type Dependencies = Record<"runs"|"values"|"figures"|"claims"|"decisions"|"bundles",Entry[]> & {measurements?:{id:string;candidate_id:string;property_name:string;needs_review:boolean}[]; unverified_bundles?:string[]; ambiguous_inputs?:{run_id:string;path:string;candidate_versions:string[]}[]};
 type Impact = {
   old_version_id:string; replacement_version_id:string|null; impact:Dependencies;
   estimated_model_usd:number; estimate_basis:string; can_recompute:boolean; reason:string|null; operations:Operation[];
@@ -37,16 +37,19 @@ export function ComparisonTable({comparisons}:{comparisons:Comparison[]}) {
 }
 
 function UsedBy({data,open}:{data:Dependencies;open:(id:string)=>void}) {
-  const labels:Record<Exclude<keyof Dependencies,"unverified_bundles" | "ambiguous_inputs">,string> = {runs:"Runs",values:"Values",figures:"Figures",claims:"Claims",decisions:"Decisions",bundles:"Exported bundles"};
+  const labels:Record<Exclude<keyof Dependencies,"unverified_bundles" | "ambiguous_inputs" | "measurements">,string> = {runs:"Runs",values:"Values",figures:"Figures",claims:"Claims",decisions:"Decisions",bundles:"Exported bundles"};
   const keys = Object.keys(labels) as (keyof typeof labels)[];
-  const empty = !keys.some(k=>data[k].length);
+  const empty = !keys.some(k=>data[k].length) && !data.measurements?.length;
   return <>{empty && !data.ambiguous_inputs?.length && !data.unverified_bundles?.length && <p>No downstream records found.</p>}<dl className="used-by">{keys.map(k=>{
     const entries = data[k];
     if (!entries.length) return null;
     return <div key={k}><dt>{labels[k]}</dt><dd><ul>{entries.map(e=><li key={e.id}>
       <button className="record-origin" onClick={()=>open(e.event_id)}>{e.text ?? (e.name ? e.name+(e.value != null ? " · "+showValue(e.value,e.unit):"") : e.language ? e.language+" · "+e.id : e.hash ?? e.id)}</button>{e.current === false && <small> · Previous decision version</small>}
     </li>)}</ul></dd></div>;
-  })}</dl>{!!data.ambiguous_inputs?.length && <details><summary>Unresolved input versions · {data.ambiguous_inputs.length}</summary>
+  })}{!!data.measurements?.length && <div><dt>Candidate measurements</dt><dd><ul>
+    {data.measurements.map(row=><li key={row.id}><a href={"?view=candidates&candidate="+encodeURIComponent(row.candidate_id)+"#measurement-"+encodeURIComponent(row.id)}>
+      {row.property_name} · {row.id}</a>{row.needs_review && " · Needs review"}</li>)}</ul></dd></div>}
+  </dl>{!!data.ambiguous_inputs?.length && <details><summary>Unresolved input versions · {data.ambiguous_inputs.length}</summary>
     <ul>{data.ambiguous_inputs.map((a,i)=><li key={i}>{a.path} · {a.run_id} · {a.candidate_versions.length} possible versions</li>)}</ul></details>}
     {!!data.unverified_bundles?.length && <p className="warning">Bundle contents could not be verified · {data.unverified_bundles.join(", ")}</p>}</>;
 }

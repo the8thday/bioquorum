@@ -27,6 +27,7 @@ const mechanisms = [
   ["skills","Research skills","Let the worker load applicable research instructions.","v05-project-context"],
   ["program_context","Research line context","Read previous findings and researcher decisions as background in attached sessions.","v10-program-context"],
   ["project_notes","Project notes","Make the saved researcher note available across sessions.","v05-project-context"],
+  ["pdf_measurement_proposals","PDF measurement proposals","Let the agent propose measurements for page and quotation checks against registered reports.","release/v1.6-acceptance.md#measured-evidence"],
   ["candidate_proposals","Candidate measurement proposals","Let the agent draft sourced properties for researcher confirmation.","release/v1.6-acceptance.md#candidate-ledger"],
   ["specialists","Project specialists","Use project-defined roles in parallel tasks.","v12-scale"],
   ["subtasks","Parallel research tasks","Delegate independent questions using the approved tools.","v12-scale"],
@@ -41,7 +42,7 @@ const mechanisms = [
   ["vision","Figure inspection","Let a compatible model inspect recorded images.","v05-target-expansion"],
   ["plan_default","Request plan approval by default","Start new questions with the plan approval option selected.","v03-plan-gate"],
 ];
-const customOnlyFlags = ["domain_skills","subtasks","specialists","hypothesis_assistance","candidate_proposals"];
+const customOnlyFlags = ["domain_skills","subtasks","specialists","hypothesis_assistance","candidate_proposals","pdf_measurement_proposals"];
 const rateLabels = {input_usd_per_million: "Input USD per million tokens", output_usd_per_million: "Output USD per million tokens", context_window: "Context window in tokens"};
 export function SettingsDialog({initialSection, quick = false, modelsFirst = false, base, close, saved, removeProject}: {initialSection?:SettingsSection; removeProject:()=>void; quick?: boolean; modelsFirst?: boolean; base: string; close: () => void; saved: () => Promise<void>}) {
   const [data, setData] = useState<Settings>();

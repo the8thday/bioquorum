@@ -7,6 +7,34 @@ from bioquorum.core import events as ev
 from bioquorum.core.enums import Actor
 from bioquorum.storage import db
 from bioquorum.storage.materials import registered_uploads, source_rows
+from bioquorum.storage.measured import describe_evidence
+
+
+def _invalidate_ledger_revision(
+    conn: Connection, event: ev.Event, project_id: str, old_version: str
+) -> None:
+    # Before the first measured import, legacy candidate revision history must replay unchanged.
+    t = db.candidate_records
+    scope = t.c.project_id == project_id
+    if conn.scalar(select(t.c.id).where(scope, t.c.kind == "imports").limit(1)) is None:
+        return
+    groups: dict[str, list[dict]] = {
+        "measurements": [],
+        "constructs": [],
+        "batches": [],
+        "candidates": [],
+    }
+    for kind, row in conn.execute(
+        select(t.c.kind, t.c.data).where(scope, t.c.kind.in_(tuple(groups)))
+    ):
+        groups[kind].append(row)
+    describe_evidence(conn, project_id, groups, as_of=event.id)
+    if any(old_version in m["dependency_material_ids"] for m in groups["measurements"]):
+        conn.execute(
+            db.candidate_ledgers.update()
+            .where(db.candidate_ledgers.c.id == project_id)
+            .values(revision=event.id)
+        )
 
 
 def apply_material(conn: Connection, event: ev.Event, p: ev.MaterialChange) -> None:
@@ -41,6 +69,7 @@ def apply_material(conn: Connection, event: ev.Event, p: ev.MaterialChange) -> N
             raise ValueError("This material version is no longer active in this research line")
         if previous["institution"]:
             raise ValueError("Refresh this institutional material from its recorded source")
+        _invalidate_ledger_revision(conn, event, p.project_id, version_id)
         if isinstance(p, ev.MaterialWithdrawn):
             conn.execute(
                 update(t)
@@ -109,6 +138,7 @@ def apply_source_revision(
     withdrawn = p.metadata.status == "withdrawn"
     reason = "Withdrawn at the source" if withdrawn else "Revised at the source"
     if latest and latest["status"] == "active":
+        _invalidate_ledger_revision(conn, event, p.project_id, latest["id"])
         conn.execute(
             update(t)
             .where(t.c.id == latest["id"])

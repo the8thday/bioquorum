@@ -9,7 +9,7 @@ from bioquorum.application.controls import ResearchControls
 from bioquorum.core import events as ev
 from bioquorum.core.hashing import sha256_bytes
 from bioquorum.provenance.program_lineage import Lineage, trace
-from bioquorum.storage import materials, programs
+from bioquorum.storage import candidates, materials, programs
 
 
 def _legacy_members(
@@ -86,7 +86,14 @@ def downstream(controls: ResearchControls, pid: str, vid: str) -> dict:
         for row in programs.show(controls.store.db, controls.ws.project_id, pid)["sessions"]
     )
     result["claims"] = program_views.render_claim_rows(controls, result["claims"], members)
-    return {**result, "unverified_bundles": unknown}
+    run_ids = {row["id"] for row in result["runs"]}
+    ledger = candidates.ledger(controls.store.db, controls.ws.project_id)
+    measurements = [
+        {key: row[key] for key in ("id", "candidate_id", "property_name", "needs_review")}
+        for row in ledger["measurements"]
+        if vid in row["dependency_material_ids"] or run_ids.intersection(row["dependency_run_ids"])
+    ]
+    return {**result, "unverified_bundles": unknown, "measurements": measurements}
 
 
 def upstream(controls: ResearchControls, pid: str, cid: str) -> list[dict]:

@@ -25,13 +25,15 @@ from bioquorum.core.enums import (
 from bioquorum.core.events import Event, EventPayload
 from bioquorum.core.status import VerificationStatus
 from bioquorum.storage import db as t
-from bioquorum.storage.candidates import CANDIDATE_EVENT_TYPES
+from bioquorum.storage.candidates import CANDIDATE_EVENTS, MEASURED_EVENTS
 from bioquorum.storage.projections.candidates import apply_candidate
 from bioquorum.storage.projections.materials import apply_material, apply_source_revision
+from bioquorum.storage.projections.measured import apply_measured
 
 Handler = Callable[[Connection, Event, Any], None]
 HANDLERS: dict[str, Handler] = {
-    **dict.fromkeys(CANDIDATE_EVENT_TYPES, apply_candidate),
+    **{cls.event_type: apply_candidate for cls in CANDIDATE_EVENTS},
+    **{cls.event_type: apply_measured for cls in MEASURED_EVENTS},
     ev.InstitutionalRevisionImported.event_type: apply_source_revision,
     ev.MaterialRegistered.event_type: apply_material,
     ev.MaterialSuperseded.event_type: apply_material,

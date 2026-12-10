@@ -133,7 +133,11 @@ def snapshot(controls: ResearchControls) -> dict:
 def inspect_run(controls: ResearchControls, run_id: str) -> dict:
     """Inspect the recorded computation behind a measurement or a pending proposal."""
     view = snapshot(controls)
-    if not any(row.get("run_id") == run_id for row in (*view["measurements"], *view["proposals"])):
+    if not any(
+        row.get("run_id") == run_id
+        or any(link["run_id"] == run_id for link in row.get("recalculations", ()))
+        for row in (*view["measurements"], *view["proposals"])
+    ):
         raise LookupError("Run is not referenced by this project's candidate ledger")
     source = _row(view["sources"]["runs"], run_id)
     controls.check_session(source["session_id"])
@@ -158,26 +162,43 @@ def detail(controls: ResearchControls, candidate_id: str) -> dict:
         key: [r for r in ledger[key] if r["candidate_id"] in ids]
         for key in ("aliases", "constructs", "batches", "measurements", "proposals")
     }
-    measurements = {
-        e["measurement_id"]
-        for e in ledger["history"]
-        if e.get("candidate_id") in ids and e.get("measurement_id")
-    }
+    measurements = {row["id"] for row in related["measurements"]}
+    for event in ledger["history"]:
+        if event.get("candidate_id") in ids and "measurement_id" in event:
+            measurements.add(event["measurement_id"])
+        for assignment in (*event.get("assignments", ()), *event.get("decisions", ())):
+            if assignment.get("candidate_id") in ids:
+                measurements.add(assignment["measurement_id"])
+    imports = [
+        item for item in ledger["imports"] if measurements.intersection(item["measurement_ids"])
+    ]
+    import_ids = {item["id"] for item in imports}
+    mapping_ids = {item["mapping_id"] for item in imports if item.get("mapping_id")}
     history = [
-        e
-        for e in ledger["history"]
-        if e.get("candidate_id") in ids
-        or e.get("target_id") in ids
-        or e.get("measurement_id") in measurements
-        or ids.intersection(e.get("parent_ids", []))
+        event
+        for event in ledger["history"]
+        if event.get("candidate_id") in ids
+        or event.get("target_id") in ids
+        or event.get("measurement_id") in measurements
+        or event.get("other_measurement_id") in measurements
+        or (
+            event["type"] == "measured_mapping_confirmed" and event.get("mapping_id") in mapping_ids
+        )
+        or event.get("import_id") in import_ids
+        or ids.intersection(event.get("parent_ids", ()))
     ]
     material_refs = {r.get("material_version_id") for group in related.values() for r in group}
     runs = {r.get("run_id") for group in related.values() for r in group}
+    for row in related["measurements"]:
+        material_refs.update(row["dependency_material_ids"])
+        runs.update(row["dependency_run_ids"])
     return {
         "revision": ledger["revision"],
         "candidate": candidate,
         **related,
         "history": history,
+        "imports": imports,
+        "mappings": [item for item in ledger["mappings"] if item["id"] in mapping_ids],
         "sources": {
             "materials": [m for m in ledger["sources"]["materials"] if m["id"] in material_refs],
             "runs": [r for r in ledger["sources"]["runs"] if r["id"] in runs],
@@ -252,7 +273,7 @@ def _events(command: OwnerCommand, view: dict, project: str) -> list[ev.Candidat
     return [payload.model_validate(values)]
 
 
-def _validation_error(exc: ValidationError) -> ValueError:
+def validation_error(exc: ValidationError) -> ValueError:
     # Pydantic can include a whole molecule or an arbitrary client key in its error text.
     issue = exc.errors(include_input=False, include_context=False, include_url=False)[0]
     if issue["type"] in {"union_tag_invalid", "union_tag_not_found"}:
@@ -272,7 +293,7 @@ def apply(controls: ResearchControls, command: dict) -> dict:
     try:
         edit = _COMMANDS.validate_python(command)
     except ValidationError as exc:
-        raise _validation_error(exc) from None
+        raise validation_error(exc) from None
     project = controls.ws.project_id
     view = records.ledger(controls.store.db, project)
     if edit.prior_revision != view["revision"]:
@@ -281,7 +302,7 @@ def apply(controls: ResearchControls, command: dict) -> dict:
         events = _events(edit, view, project)
         controls.store.append_chain(events, session_id=None, actor=Actor.USER)
     except ValidationError as exc:
-        raise _validation_error(exc) from None
+        raise validation_error(exc) from None
     except LedgerRevisionConflictError as exc:
         raise ConflictError(str(exc)) from exc
     return snapshot(controls)

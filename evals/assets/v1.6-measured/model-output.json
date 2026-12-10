@@ -1,0 +1,20 @@
+{
+  "dev-binding": [
+    {"candidate": "Clone A7", "property_name": "KD", "value": 3.20, "unit": "nM", "method": "SPR", "page": 1, "quote": "Clone A7 | KD | 3.20 nM | SPR"},
+    {"candidate": "Clone B2", "property_name": "KD", "value": 12.6, "unit": "nM", "method": "SPR", "page": 1, "quote": "Clone B2 | KD | 12.6 nM | SPR"},
+    {"candidate": "Clone A7", "property_name": "KD", "value": 4.1, "unit": "nM", "method": "BLI", "page": 2, "quote": "Clone A7 | KD | 4.1 nM | BLI"}
+  ],
+  "dev-yield": [
+    {"candidate": "Clone B2", "property_name": "Yield", "value": 0.72, "unit": "mg/mL", "method": "UV280", "page": 1, "quote": "Lot R1, Clone B2: yield 0.72 mg/mL (UV280)."},
+    {"candidate": "Clone A7", "property_name": "Yield", "value": 1.05, "unit": "mg/mL", "method": "UV280", "page": 1, "quote": "Lot R2, Clone A7: yield 1.05 mg/mL (UV280)."}
+  ],
+  "holdout-dilution": [
+    {"candidate": "Cinder", "property_name": "KD", "value": 0.0064, "unit": "uM", "method": "SPR", "page": 2, "quote": "Cinder: KD = 0.0064 uM by SPR."},
+    {"candidate": "Reed", "property_name": "KD", "value": 9.8, "unit": "nM", "method": "SPR", "page": 2, "quote": "Reed: KD = 9.8 nM by SPR."}
+  ],
+  "holdout-release": [
+    {"candidate": "Reed", "property_name": "Yield", "value": 1.24, "unit": "mg/mL", "method": "UV280", "page": 1, "quote": "Reed       Yield 1.24 mg/mL    UV280"},
+    {"candidate": "Cinder", "property_name": "Yield", "value": 0.86, "unit": "mg/mL", "method": "UV280", "page": 1, "quote": "Cinder     Yield 0.86 mg/mL    UV280"},
+    {"candidate": "Reed", "property_name": "KD", "value": 7.7, "unit": "nM", "method": "BLI", "page": 2, "quote": "Reed: KD was 7.7 nM by BLI."}
+  ]
+}

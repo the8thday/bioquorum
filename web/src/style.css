@@ -637,3 +637,16 @@ td,th { padding:5px 8px;border-bottom:1px solid var(--line);text-align:left; }
   .candidate-index { max-height:240px; overflow:auto; }
   .candidate-ledger .candidate-heading { align-items:flex-start; }
 }
+
+.import-history,.import-receipt { margin:12px 0; }
+.import-history > summary { font-weight:600; }
+.import-history h3,.import-history p { margin:4px 0; }
+.import-rejections ul,.measurement-evidence ul { padding-inline-start:1.3em; }
+#measured-editor { width:min(640px,95vw); }
+#measured-editor .mapping-field,#measured-editor .measurement-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+#measured-editor .measured-fields div { display:grid; grid-template-columns:100px 1fr; gap:8px; }
+#measured-editor select,#measured-editor input,#measured-editor textarea { min-width:0; max-width:100%; }
+.measurement-evidence blockquote { margin:8px 0; padding:4px 12px; border-left:2px solid var(--line); white-space:pre-wrap; }
+@media(max-width:480px) {
+  #measured-editor .mapping-field,#measured-editor .measurement-pair { grid-template-columns:1fr; gap:0; }
+}

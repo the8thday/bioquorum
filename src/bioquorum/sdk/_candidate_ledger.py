@@ -37,6 +37,9 @@ class CandidateLedger:
     alias_conflicts: tuple[LedgerRow, ...]
     sequence_conflicts: tuple[LedgerRow, ...]
 
+    mappings: tuple[LedgerRow, ...] = ()
+    imports: tuple[LedgerRow, ...] = ()
+
     @classmethod
     def from_snapshot(cls, view: dict) -> "CandidateLedger":
         def rows(key: str) -> tuple[LedgerRow, ...]:
@@ -52,4 +55,6 @@ class CandidateLedger:
             proposals=rows("proposals"),
             alias_conflicts=rows("alias_conflicts"),
             sequence_conflicts=rows("sequence_conflicts"),
+            mappings=rows("mappings"),
+            imports=rows("imports"),
         )

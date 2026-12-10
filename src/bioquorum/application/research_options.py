@@ -24,6 +24,7 @@ class AgentOptions:
     program_context: bool = False
     project_notes: bool = False
     candidate_proposals: bool = False
+    pdf_measurement_proposals: bool = False
     literature_subtasks: bool = False
     specialists: bool = False
     subtasks: bool = False
@@ -50,6 +51,7 @@ def parse_options(cfg: dict[str, Any], profile_name: str) -> AgentOptions:
         "program_context",
         "project_notes",
         "candidate_proposals",
+        "pdf_measurement_proposals",
         "literature_subtasks",
         "specialists",
         "subtasks",
@@ -112,6 +114,8 @@ def parse_options(cfg: dict[str, Any], profile_name: str) -> AgentOptions:
         program_context=cfg.get("program_context", False),
         project_notes=cfg.get("project_notes", False),
         candidate_proposals=profile_name != "minimal" and cfg.get("candidate_proposals", False),
+        pdf_measurement_proposals=profile_name != "minimal"
+        and cfg.get("pdf_measurement_proposals", False),
         literature_subtasks=cfg.get("literature_subtasks", False),
         literature_tools=tuple(literature),
         specialists=profile_name != "minimal" and cfg.get("specialists", False),

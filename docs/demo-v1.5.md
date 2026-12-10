@@ -33,7 +33,7 @@ async with open_project("path/to/project") as project:
 |---|---|
 | 打开项目 | `async with open_project(path) as project`，读 `project_id` 和 `classification` |
 | 查会话和研究线 | `sessions(include_archived=False)` 返回会话 ID、标题、归档标志；`programs()` 返回研究线 ID 和名称 |
-| 查候选台账（1.6.1） | `candidate_ledger()` 返回项目当前修订的只读快照；`candidate(candidate_id)` 按现行或历史 ID 返回候选详情、来源和修订历史。旧项目的候选集合初始为空 |
+| 查候选台账（1.6.1） | `candidate_ledger()` 返回项目当前修订的只读快照，含 1.6.2 的模板、报告导入、实测等级与待复核标记；`candidate(candidate_id)` 按现行或历史 ID 返回候选详情、来源和修订历史。旧项目的候选集合初始为空 |
 | 选输入 | `materials(program_id)` 返回各版的版本 ID、材料 ID、版本号、名称、上传文件 ID、内容哈希及状态。只能现场查验的版本可能没有本地文件 |
 | 看数值与用量 | `values(session_id)` 返回回答绑定的值、单位、回答及运行 ID。`usage(session_id)` 返回调用数、已知费用小计及未知价格次数；存在未知价格时 `cost_usd` 为 `None` |
 | 建立和提交 | `new_session(title)` 返回会话 ID。`submit(session_id, question, attachments=(), request_id=None)` 返回轮次。附件填当前会话可用的上传文件 ID |

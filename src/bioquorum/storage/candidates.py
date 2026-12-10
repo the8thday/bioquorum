@@ -8,6 +8,7 @@ from sqlalchemy.engine import Connection
 from bioquorum.core import events as ev
 from bioquorum.core.enums import CLASSIFICATION_ORDER, Actor, Classification, RunStatus
 from bioquorum.storage import db
+from bioquorum.storage.measured import describe_evidence
 
 CANDIDATE_EVENTS = (
     ev.CandidateRegistered,
@@ -21,8 +22,24 @@ CANDIDATE_EVENTS = (
     ev.CandidateMeasurementRecorded,
     ev.CandidateMeasurementAttributed,
 )
-CANDIDATE_EVENT_TYPES = tuple(cls.event_type for cls in CANDIDATE_EVENTS)
-COLLECTIONS = ("candidates", "aliases", "constructs", "batches", "proposals", "measurements")
+MEASURED_EVENTS = (
+    ev.MeasuredMappingConfirmed,
+    ev.MeasuredReportImported,
+    ev.MeasuredAttributionReviewed,
+    ev.MeasuredRecalculationLinked,
+    ev.MeasuredAgreementChecked,
+)
+CANDIDATE_EVENT_TYPES = tuple(cls.event_type for cls in CANDIDATE_EVENTS + MEASURED_EVENTS)
+COLLECTIONS = (
+    "candidates",
+    "aliases",
+    "constructs",
+    "batches",
+    "proposals",
+    "measurements",
+    "mappings",
+    "imports",
+)
 
 
 def project_level(conn: Connection, project_id: str) -> Classification:
@@ -97,9 +114,13 @@ def _run_query(project_id: str):
     )
 
 
+def successful_run(conn: Connection, project_id: str, run_id: str | None):
+    query = _run_query(project_id).where(db.runs.c.id == run_id)
+    return conn.execute(query).one_or_none()
+
+
 def checked_run_value(conn: Connection, p: ev.CandidateMeasurement) -> str:
-    query = _run_query(p.project_id).where(db.runs.c.id == p.run_id)
-    row = conn.execute(query).one_or_none()
+    row = successful_run(conn, p.project_id, p.run_id)
     declared = (
         [] if row is None else [v for v in row.payload.get("values", []) if v["name"] == p.locator]
     )
@@ -165,7 +186,9 @@ def source_options(database: db.Database, project_id: str) -> dict:
                 continue
             out.append(
                 {
-                    **{k: row[k] for k in ("id", "name", "version", "program_id", "status")},
+                    **{
+                        k: row[k] for k in ("id", "name", "version", "program_id", "status", "kind")
+                    },
                     "content_available": material_usable(row, level),
                 }
             )
@@ -210,6 +233,11 @@ def _history(conn: Connection, project_id: str) -> list[dict]:
         "material_version_id",
         "run_id",
         "locator",
+        "import_id",
+        "mapping_id",
+        "other_measurement_id",
+        "raw_material_version_id",
+        "decisions",
     )
     return [
         {
@@ -218,6 +246,25 @@ def _history(conn: Connection, project_id: str) -> list[dict]:
             "actor": row.actor,
             "type": row.type,
             **{key: row.payload[key] for key in fields if key in row.payload},
+            **(
+                {
+                    "assignments": [
+                        {
+                            k: r.get(k)
+                            for k in (
+                                "candidate_id",
+                                "measurement_id",
+                                "construct_id",
+                                "batch_id",
+                                "property_name",
+                            )
+                        }
+                        for r in row.payload["rows"]
+                    ]
+                }
+                if row.type == ev.MeasuredReportImported.event_type
+                else {}
+            ),
         }
         for row in conn.execute(q)
     ]
@@ -239,12 +286,14 @@ def ledger(database: db.Database, project_id: str) -> dict:
         for kind, data in conn.execute(query):
             grouped[kind].append(data)
         history = _history(conn, project_id)
+        describe_evidence(conn, project_id, grouped)
 
     candidates = {item["id"]: item for item in grouped["candidates"]}
     roots = {cid: _resolved(cid, candidates) for cid in candidates}
     for collection in grouped.values():
         for item in collection:
-            item["resolved_id"] = roots[item["candidate_id"]]
+            if "candidate_id" in item:
+                item["resolved_id"] = roots[item["candidate_id"]]
     sequenced = {item["resolved_id"] for item in grouped["constructs"]}
     for candidate in candidates.values():
         known = candidate["resolved_id"] in sequenced
