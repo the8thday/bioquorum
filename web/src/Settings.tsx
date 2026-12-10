@@ -27,6 +27,7 @@ const mechanisms = [
   ["skills","Research skills","Let the worker load applicable research instructions.","v05-project-context"],
   ["program_context","Research line context","Read previous findings and researcher decisions as background in attached sessions.","v10-program-context"],
   ["project_notes","Project notes","Make the saved researcher note available across sessions.","v05-project-context"],
+  ["candidate_proposals","Candidate measurement proposals","Let the agent draft sourced properties for researcher confirmation.","release/v1.6-acceptance.md#candidate-ledger"],
   ["specialists","Project specialists","Use project-defined roles in parallel tasks.","v12-scale"],
   ["subtasks","Parallel research tasks","Delegate independent questions using the approved tools.","v12-scale"],
   ["literature_subtasks","Literature subtasks","Allow a child session to search the listed literature tools.","v05-literature-subtasks"],
@@ -40,6 +41,7 @@ const mechanisms = [
   ["vision","Figure inspection","Let a compatible model inspect recorded images.","v05-target-expansion"],
   ["plan_default","Request plan approval by default","Start new questions with the plan approval option selected.","v03-plan-gate"],
 ];
+const customOnlyFlags = ["domain_skills","subtasks","specialists","hypothesis_assistance","candidate_proposals"];
 const rateLabels = {input_usd_per_million: "Input USD per million tokens", output_usd_per_million: "Output USD per million tokens", context_window: "Context window in tokens"};
 export function SettingsDialog({initialSection, quick = false, modelsFirst = false, base, close, saved, removeProject}: {initialSection?:SettingsSection; removeProject:()=>void; quick?: boolean; modelsFirst?: boolean; base: string; close: () => void; saved: () => Promise<void>}) {
   const [data, setData] = useState<Settings>();
@@ -62,7 +64,7 @@ export function SettingsDialog({initialSection, quick = false, modelsFirst = fal
   function update(section: string, key: string, value: unknown) {
     setPatch(old => {
       const preset = String(old.profile?.name ?? data?.profile.name);
-      if (section === "agent" && preset !== "custom" && (key in (data?.profile.presets.minimal ?? {}) || ["domain_skills","subtasks","specialists","hypothesis_assistance"].includes(key))) {
+      if (section === "agent" && preset !== "custom" && (key in (data?.profile.presets.minimal ?? {}) || customOnlyFlags.includes(key))) {
         return {...old,profile:{name:"custom"},agent:{...data?.profile.presets[preset],...old.agent,[key]:value}};
       }
       return {...old, [section]: {...old[section], [key]: value}};
@@ -70,7 +72,7 @@ export function SettingsDialog({initialSection, quick = false, modelsFirst = fal
     setMessage("");
   }
   function agentValue(key: string) {
-    if (patch.profile?.name && patch.profile.name !== "custom" && ["domain_skills","subtasks","specialists","hypothesis_assistance"].includes(key)) return false;
+    if (patch.profile?.name && patch.profile.name !== "custom" && customOnlyFlags.includes(key)) return false;
     return Object.hasOwn(patch.agent ?? {}, key) ? patch.agent[key] : (data?.profile.presets[String(patch.profile?.name)]?.[key] ?? data?.agent[key]);
   }
   function numeric(key: string, label: string) {
@@ -90,10 +92,11 @@ export function SettingsDialog({initialSection, quick = false, modelsFirst = fal
   const revoked = (patch.permissions?.revoked ?? data?.permissions.filter(p => p.revoked).map(p => [p.permission,p.target]) ?? []) as string[][];
   const common = ["references","literature_subtasks","project_notes","plan_default"];
   function mechanism([key,label,description,report]: string[]) {
+    const reportPath = report.includes("/") ? report : "research/"+report+".md";
     return <div className="setting-row" key={key}>
       {["binding_retries","compact_at_bytes"].includes(key) ? numeric(key,label) :
         <label><input type="checkbox" checked={Boolean(agentValue(key))} onChange={e => update("agent",key,e.target.checked)}/> {label}</label>}
-      <small>{description} {!quick && <a href={"https://github.com/the8thday/bioquorum/blob/main/docs/research/" + report + ".md"} target="_blank" rel="noreferrer">Evaluation</a>}</small>
+      <small>{description} {!quick && <a href={"https://github.com/the8thday/bioquorum/blob/main/docs/" + reportPath} target="_blank" rel="noreferrer">Evaluation</a>}</small>
     </div>;
   }
   const names = (agentValue("literature_tools") ?? []) as string[];

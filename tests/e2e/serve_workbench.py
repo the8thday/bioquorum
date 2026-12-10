@@ -153,7 +153,14 @@ with TemporaryDirectory() as directory, socket.socket() as sock:
             chatgpt_plan.directory = lambda: Path(directory) / "test-accounts"
             os.environ["OPENAI_API_KEY"] = "offline-test-placeholder"
         project_library.library_root = lambda: Path(directory) / ".bioquorum" / "test-library"
-    if os.environ.get("BQ_TEST_MODEL_DISCLOSURE"):
+    if os.environ.get("BQ_TEST_CANDIDATES"):
+        import asyncio
+
+        from candidate_fixture import candidate_controls
+
+        os.environ["BQ_CONFIG"] = str(Path(directory) / "fixture-config.toml")
+        controls = asyncio.run(candidate_controls(Path(directory)))
+    elif os.environ.get("BQ_TEST_MODEL_DISCLOSURE"):
         ws = init_project(
             Path(directory), name="Consent fixture", classification=Classification.CONFIDENTIAL
         )

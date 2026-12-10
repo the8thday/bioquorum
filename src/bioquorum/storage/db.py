@@ -27,7 +27,7 @@ from sqlalchemy.engine import Engine
 
 from bioquorum.storage.migrations import migrate
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 metadata = MetaData()
 
@@ -68,6 +68,24 @@ projects = Table(
     Column("model_policy", JSON, nullable=False),
     Column("env_id", String(64), nullable=True),
     Column("created_at", String(32), nullable=False),
+)
+
+candidate_ledgers = Table(
+    "candidate_ledgers",
+    metadata,
+    Column("id", String(26), primary_key=True),  # Project ID.
+    Column("revision", String(26), nullable=False),
+)
+
+candidate_records = Table(
+    "candidate_records",
+    metadata,
+    Column("project_id", String(26), primary_key=True),
+    Column("kind", String(24), primary_key=True),
+    Column("id", String(26), primary_key=True),
+    Column("owner_id", String(26), nullable=False, index=True),
+    Column("created_seq", Integer, nullable=False),
+    Column("data", JSON, nullable=False),
 )
 
 model_disclosures = Table(
@@ -242,6 +260,8 @@ audit_entries = Table(
 PROJECTION_TABLES: tuple[Table, ...] = (
     projects,
     model_disclosures,
+    candidate_records,
+    candidate_ledgers,
     programs,
     program_sessions,
     sessions,
@@ -323,7 +343,7 @@ class Database:
                 return
             query = select(schema_meta.c.value).where(schema_meta.c.key == "version")
             version = conn.execute(query).scalar_one_or_none()
-            if version not in ("1", "2", "3", "4", str(SCHEMA_VERSION)):
+            if version not in ("1", "2", "3", "4", "5", str(SCHEMA_VERSION)):
                 raise RuntimeError(f"Unsupported BioQuorum schema version: {version}")
             migrate(conn, baseline=version == "1")
             if version != str(SCHEMA_VERSION):

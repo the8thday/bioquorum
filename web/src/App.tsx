@@ -27,6 +27,7 @@ import { BrandMark } from "./BrandMark";
 import { InboxNotifications } from "./InboxNotifications";
 import { Tasks } from "./Tasks";
 import { Projects } from "./Projects";
+import { CandidateLedger } from "./CandidateLedger";
 import { Materials } from "./Materials";
 import type { Section } from "./Extensions";
 import plate from "./radiolaria.webp";
@@ -166,13 +167,15 @@ function Session({id, project, fill, draft, select, refreshProject, prefs, setPr
   const [collapsed,setCollapsed] = useState(() => window.innerWidth < 1000);
   const [navOpen, setNavOpen] = useState(false);
   const [lineView,setLineView] = useState(() => project.example ? null : new URL(location.href).searchParams.get("view"));
-  const materials = lineView === "materials" || lineView === "program";
-  function showMaterials(open: boolean, overview = false) {
+  const projectView = lineView === "materials" || lineView === "program" || lineView === "candidates";
+  function showProjectView(view: "materials" | "program" | "candidates" | null) {
     const url = new URL(location.href);
-    if (open) url.searchParams.set("view", overview ? "program" : "materials");
-    else { url.searchParams.delete("view"); url.searchParams.delete("program"); }
+    if (view) url.searchParams.set("view", view);
+    else url.searchParams.delete("view");
+    if (view !== "candidates") url.searchParams.delete("candidate");
+    if (view !== "program" && view !== "materials") url.searchParams.delete("program");
     history.replaceState(null, "", url);
-    setLineView(open ? overview ? "program" : "materials" : null);
+    setLineView(view);
     setNavOpen(false);
   }
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -270,12 +273,12 @@ function Session({id, project, fill, draft, select, refreshProject, prefs, setPr
   }
   async function create(title: string, fork = false, fill = false) {
     const row = await request<{id: string}>(fork ? base + "/fork" : "/api/sessions", {title});
-    showMaterials(false);
+    showProjectView(null);
     await select(row.id, fill);
   }
   function startNewSession() {
     setNavOpen(false);
-    showMaterials(false);
+    showProjectView(null);
     if (project.example) {
       void create("Metformin evidence", false, true).catch(report);
       return;
@@ -346,7 +349,7 @@ function Session({id, project, fill, draft, select, refreshProject, prefs, setPr
   const comparisonFigures=comparisonTurn ? products.filter(p=>p.turn===comparisonTurn.id && p.preview==="figure") : [];
   const recordedFigures = new Set(record?.figures.map(f=>f.id));
   const resultFigures = new Map(products.filter(p=>recordedFigures.has(p.id)).map(p=>[p.id,p]));
-  const sizes=layout.columns(!!active && !materials,!!id && !collapsed && !materials);
+  const sizes=layout.columns(!!active && !projectView,!!id && !collapsed && !projectView);
   const answerPositions = new Map(record?.answers.map(a=>[a.turn,a.seq]));
   const answerProducts = new Map<string, Product[]>();
   const firstSeq = record?.first_seq ?? -Infinity;
@@ -399,38 +402,40 @@ function Session({id, project, fill, draft, select, refreshProject, prefs, setPr
       case "models": setModal({kind:"model-settings"}); break;
       case "sources": case "skills": preferences(target === "sources" ? "MCP connectors" : "Skills"); break;
       case "tasks": case "inbox": setModal({kind:target}); break;
-      case "program": case "materials": close(); showMaterials(true,target === "program"); break;
+      case "program": case "materials": close(); showProjectView(target); break;
       default:
-        close(); showMaterials(false); setActiveId(""); setPanel(target); setCollapsed(false);
+        close(); showProjectView(null); setActiveId(""); setPanel(target); setCollapsed(false);
     }
   }
-  return <><a className="skip-link" href="#workspace">{materials ? lineView==="program" ? "Skip to research line":"Skip to materials" : "Skip to research record"}</a><div data-reading-size={prefs.reading_size} style={sizes.style} className={"shell"+(collapsed ? " panels-collapsed" : "")+(layout.compact ? " compact-nav" : "")+(active ? " viewing-result" : "")}><header className="masthead">
+  return <><a className="skip-link" href="#workspace">{lineView === "candidates" ? "Skip to candidate ledger" : projectView ? lineView==="program" ? "Skip to research line":"Skip to materials" : "Skip to research record"}</a><div data-reading-size={prefs.reading_size} style={sizes.style} className={"shell"+(collapsed ? " panels-collapsed" : "")+(layout.compact ? " compact-nav" : "")+(active ? " viewing-result" : "")}><header className="masthead">
     <button className="desktop-nav icon-button" aria-label={layout.compact?"Expand navigation":"Collapse navigation"} title={layout.compact?"Expand navigation":"Collapse navigation"}
       aria-controls="project-nav" aria-expanded={!layout.compact} onClick={()=>layout.setCompact(!layout.compact)}><Icon name="side"/></button>
     <button className="mobile-nav icon-button" aria-label="Projects and sessions" aria-expanded={navOpen} onClick={() => setNavOpen(v => !v)}><Icon name="menu"/></button>
     <div className="brand"><BrandMark className="brand-mark"/><strong>BioQuorum</strong></div>
     <span className="masthead-label">Research workspace</span><span className="mode">
       {project.example ? "Offline example" : project.classification + " project"}</span>
-    {id && !materials && <button className="quiet panel-toggle" aria-label={collapsed ? "Show research panels" : "Hide research panels"} title="Research panels" aria-expanded={!collapsed} aria-controls="research-panels"
+    {id && !projectView && <button className="quiet panel-toggle" aria-label={collapsed ? "Show research panels" : "Hide research panels"} title="Research panels" aria-expanded={!collapsed} aria-controls="research-panels"
        onClick={() => {setCollapsed(v => !v);setNavOpen(false);}}><Icon name="side"/><span>Inspector</span></button>}
     <button className="icon-button workbench-settings" title="Workbench settings" aria-label="Workbench settings" onClick={() => preferences("General")}><Icon name="gear"/></button>
   </header>
     <aside id="project-nav" className={"sidebar"+(navOpen ? " mobile-open" : "")} aria-label="Project and sessions">
       <button className="primary sidebar-new-session" title="New session" onClick={startNewSession}><Icon name="add"/><span>New session</span></button>
-      <nav className="workspace-nav" aria-label="Workspace"><button className="rail-action" title="Home" aria-current={home && !materials ? "page":undefined} onClick={()=>{showMaterials(false);select("",false,true).catch(report);}}><Icon name="home"/><span>Home</span></button>
+      <nav className="workspace-nav" aria-label="Workspace"><button className="rail-action" title="Home" aria-current={home && !projectView ? "page":undefined} onClick={()=>{showProjectView(null);select("",false,true).catch(report);}}><Icon name="home"/><span>Home</span></button>
+        {!project.example && <button className="rail-action" title="Candidate ledger" aria-current={lineView === "candidates" ? "page" : undefined}
+          onClick={() => {showProjectView("candidates"); requestAnimationFrame(() => document.getElementById("workspace")?.focus());}}><Icon name="Context"/><span>Candidate ledger</span></button>}
         {!project.example && <button className="rail-action" title="Research lines" aria-current={lineView==="program" ? "page":undefined}
-          onClick={()=>{showMaterials(true,true);requestAnimationFrame(()=>document.getElementById("workspace")?.focus());}}><Icon name="Evidence"/><span>Research lines</span></button>}
+          onClick={()=>{showProjectView("program");requestAnimationFrame(()=>document.getElementById("workspace")?.focus());}}><Icon name="Evidence"/><span>Research lines</span></button>}
         {!project.example && <button className="rail-action" title="Materials" aria-current={lineView==="materials" ? "page":undefined}
-          onClick={()=>{showMaterials(true);requestAnimationFrame(()=>document.getElementById("workspace")?.focus());}}><Icon name="Artifacts"/><span>Materials</span></button>}
+          onClick={()=>{showProjectView("materials");requestAnimationFrame(()=>document.getElementById("workspace")?.focus());}}><Icon name="Artifacts"/><span>Materials</span></button>}
         <button className="rail-action" title="Inbox" onClick={()=>{setNavOpen(false);setModal({kind:"inbox"});}}><Icon name="Evidence"/><span>Inbox</span></button>
         <button className="rail-action" title="Research tasks" onClick={()=>{setNavOpen(false);setModal({kind:"tasks"});}}><Icon name="Activity"/><span>Research tasks</span></button></nav>
       <Projects actions={projectActions} name={project.project} settings={()=>setModal({kind:"settings"})}/>
       <div className="session-header"><h2 id="sessions-heading" tabIndex={-1}>Sessions</h2></div>
-      <SessionSearch project={project} selected={materials ? "" : id} rename={(sid,name)=>setModal({kind:"rename",id:sid,title:name})}
+      <SessionSearch project={project} selected={projectView ? "" : id} rename={(sid,name)=>setModal({kind:"rename",id:sid,title:name})}
         archive={(sid,name)=>setModal({kind:"archive",id:sid,title:name})}
         restore={sid => { void restoreSession(sid).catch(report); }}
         open={sid => {
-          showMaterials(false);select(sid).then(()=>{if(sid===id) return refresh();}).catch(report);
+          showProjectView(null);select(sid).then(()=>{if(sid===id) return refresh();}).catch(report);
         }}/>
       <div className="sidebar-footer">
         <button className="rail-action" title="Skills" onClick={()=>preferences("Skills")}><Icon name="skills"/><span>Skills</span></button>
@@ -440,9 +445,10 @@ function Session({id, project, fill, draft, select, refreshProject, prefs, setPr
         <button className="rail-action settings-link" title="Project settings" onClick={() => {setNavOpen(false);setModal({kind:"settings"});}}><Icon name="settings"/><span>Project settings</span></button>
       </div></aside>
     {!layout.compact && <Splitter side="left" value={sizes.leftWidth} min={180} max={sizes.leftMax} change={layout.setLeft}/>}
-    {materials && <Materials currentSession={id} project={project} newSession={()=>{void create("Research session").catch(report);}} overview={lineView==="program"}
+    {lineView === "candidates" && <CandidateLedger projectName={project.project}/>}
+    {(lineView === "materials" || lineView === "program") && <Materials currentSession={id} project={project} newSession={()=>{void create("Research session").catch(report);}} overview={lineView==="program"}
       openSession={(sid,prompt)=>{select(sid,false,false,prompt,true).then(()=>setLineView(null)).catch(report);}}/>}
-    <main hidden={materials} id={materials ? undefined : "workspace"} className={home ? "home-workspace" : record ? "has-session" : undefined} tabIndex={-1}><header className="record-header">
+    <main hidden={projectView} id={projectView ? undefined : "workspace"} className={home ? "home-workspace" : record ? "has-session" : undefined} tabIndex={-1}><header className="record-header">
     <p className="crumb">{project.project}{!home && <> <span aria-hidden="true">/</span> Session</>}</p>
     <div className="title-row"><h1 id="session-name" tabIndex={-1}>{title}</h1>
     {id && <div className="session-tools" ref={actionsRef}><button className="icon-button" aria-label="Session actions" aria-expanded={actionsOpen} onClick={() => setActionsOpen(v => !v)}><Icon name="more"/></button>
@@ -504,8 +510,8 @@ function Session({id, project, fill, draft, select, refreshProject, prefs, setPr
     </section>}
     {home && <>{project.kernel_notice && <p id="kernel-notice" className="warning">{project.kernel_notice}</p>}<Onboarding project={project} home={home} models={()=>setModal({kind:"model-settings"})}/></>}</main>
 
-    {id && !collapsed && !materials && <Splitter side="right" value={sizes.rightWidth} min={280} max={sizes.rightMax} change={sizes.setRight}/>}
-    <div className="margin-column" id="research-panels" hidden={collapsed || !id || materials}>{!active && <div className="inspector-title">Research inspector</div>}
+    {id && !collapsed && !projectView && <Splitter side="right" value={sizes.rightWidth} min={280} max={sizes.rightMax} change={sizes.setRight}/>}
+    <div className="margin-column" id="research-panels" hidden={collapsed || !id || projectView}>{!active && <div className="inspector-title">Research inspector</div>}
       {id && !active && <nav className="panel-tabs" aria-label="Research panels">{panels.map(name =>
         <button key={name} className="quiet" aria-pressed={!active && panel===name} onClick={() => {setActiveId("");setPanel(name);}}><Icon name={name}/>{name}</button>)}</nav>}
       {!active && opened.length>0 && <div className="resume-results">{opened.map(item=><button className="quiet" key={item.id} onClick={()=>setActiveId(item.id)}>{item.name}</button>)}</div>}
@@ -532,7 +538,7 @@ function Session({id, project, fill, draft, select, refreshProject, prefs, setPr
     {(modal?.kind === "settings" || modal?.kind === "model-settings" || modal?.kind === "chat-settings") && <SettingsDialog initialSection={modal.kind==="settings" ? modal.section : undefined} removeProject={()=>{close();projectActions.current?.remove();}} modelsFirst={modal.kind==="model-settings"} quick={modal.kind === "chat-settings"} base={isArchived ? "" : base} close={close} saved={async () => {await select(id,false,!id); if (id) await refresh();}}/>}
     <InboxNotifications enabled={!!prefs.inbox_notifications} show={()=>setModal({kind:"inbox"})}/>
     {(modal?.kind === "tasks" || modal?.kind === "inbox") && <Tasks inbox={modal.kind==="inbox"} close={close} open={(sid,target)=>{
-      close();showMaterials(false);
+      close();showProjectView(null);
       const url=new URL(location.href);
       url.searchParams.set("session",sid);url.searchParams.delete("home");url.searchParams.delete("view");url.hash=target;
       if(sid!==id) {location.assign(url);return;}

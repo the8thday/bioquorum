@@ -6,8 +6,17 @@ import gzip
 import json
 from pathlib import Path
 
-from bioquorum.application import artifacts, materials, program_record, programs, workspace
+from bioquorum.application import (
+    artifacts,
+    candidates,
+    materials,
+    program_record,
+    programs,
+    record,
+    workspace,
+)
 from bioquorum.application.controls import ResearchControls
+from bioquorum.application.scientific_viewers import fasta_records
 from bioquorum.core import events as ev
 from bioquorum.core.enums import Actor, ClaimKind, Classification, PermissionClass, PermissionScope
 from bioquorum.core.hashing import sha256_bytes
@@ -83,7 +92,54 @@ def record_observations(controls, sid):
         )
 
 
-async def seed(root: Path):
+def record_candidate(controls: ResearchControls, pid: str, sid: str) -> str:
+    """Attach the deposited Fab and its calculated interface count to the candidate ledger."""
+    (fasta,) = (row for row in materials.catalog(controls, pid) if row["name"] == "1N8Z.fasta")
+    path, _ = materials.download(controls, pid, fasta["id"])
+    sequences = {item["name"].split("|")[1]: item["sequence"] for item in fasta_records(path)}
+    (value,) = (item for item in record.bound_values(controls, sid) if item["name"] == "fab_sites")
+    ledger = candidates.apply(
+        controls,
+        {
+            "op": "register_candidate",
+            "prior_revision": None,
+            "name": "Trastuzumab",
+            "source": "RCSB PDB 1N8Z, Herceptin Fab in complex with HER2 (PMID 12610629)",
+        },
+    )
+    candidate_id = ledger["candidates"][0]["id"]
+    ledger = candidates.apply(
+        controls,
+        {
+            "op": "register_construct",
+            "prior_revision": ledger["revision"],
+            "candidate_id": candidate_id,
+            "format": "Fab",
+            "material_version_id": fasta["id"],
+            "chains": {"L": sequences["Chain A"], "H": sequences["Chain B"]},
+        },
+    )
+    candidates.apply(
+        controls,
+        {
+            "op": "record_measurement",
+            "prior_revision": ledger["revision"],
+            "candidate_id": candidate_id,
+            "construct_id": ledger["constructs"][0]["id"],
+            "kind": "computed",
+            "property_name": "Fab residues contacting HER2",
+            "value": value["value"],
+            "unit": value["unit"],
+            "method": "Heavy-atom distance on deposited coordinates",
+            "conditions": "1N8Z model 1; cutoff 4 Å",
+            "run_id": value["run_id"],
+            "locator": value["name"],
+        },
+    )
+    return candidate_id
+
+
+async def seed(root: Path, *, include_candidate: bool = False):
     inputs = list(checked_inputs())
     root = root.resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -128,7 +184,7 @@ async def seed(root: Path):
         code = (EXAMPLE / "interface.py").read_text() + (
             f"\ncounts = analyze(Path({cif!r}), Path({fasta!r}), Path('.'))\n"
             "bq.value('contact_cutoff', CUTOFF, unit='angstrom')\n"
-            "for name, count in counts.items():\n    bq.value(name, count)\n"
+            "for name, count in counts.items():\n    bq.value(name, count, unit='1')\n"
         )
         result = await invoke(PYTHON_EXECUTE, {"code": code, "input_files": [cif, fasta]}, ctx)
         if result.is_error:
@@ -147,15 +203,30 @@ async def seed(root: Path):
         ev.TurnFinished(turn_id=request.id, outcome="completed"), session_id=sid, actor=Actor.SYSTEM
     )
     handoff = program_record.handoff(controls, pid)
-    return {
+    result = {
         "program": pid,
         "session": sid,
         "claims": [c["text"] for c in programs.show(controls, pid)["claims"]],
         "handoff_snapshot": handoff["snapshot_event_id"],
     }
+    if include_candidate:
+        result["candidate"] = record_candidate(controls, pid, sid)
+    return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True, type=Path)
-    print(json.dumps(asyncio.run(seed(parser.parse_args().project)), indent=2, ensure_ascii=False))
+    parser.add_argument(
+        "--candidate-ledger",
+        action="store_true",
+        help="Also register the Fab in the candidate ledger.",
+    )
+    args = parser.parse_args()
+    print(
+        json.dumps(
+            asyncio.run(seed(args.project, include_candidate=args.candidate_ledger)),
+            indent=2,
+            ensure_ascii=False,
+        )
+    )

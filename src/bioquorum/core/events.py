@@ -12,11 +12,18 @@ keep the old class registered, and add an upgrader with ``@upgrader``.
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, ClassVar, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
+from bioquorum.core.candidates import Description, Label, MeasurementFields, normalize_regions
 from bioquorum.core.comparison import ComparisonSpec
 from bioquorum.core.compute import ComputeSpec, ComputeTarget, RemoteOutput
 from bioquorum.core.compute import State as ComputeState
@@ -262,6 +269,112 @@ class ModelDisclosureConsented(ModelDisclosureDecision):
 @register
 class ModelDisclosureRevoked(ModelDisclosureDecision):
     event_type: ClassVar[str] = "model_disclosure_revoked"
+
+
+class CandidateLedgerEvent(EventPayload):
+    project_id: str
+    prior_revision: str | None
+    candidate_id: Label
+
+
+@register
+class CandidateRegistered(CandidateLedgerEvent):
+    event_type: ClassVar[str] = "candidate_registered"
+    name: Label
+    source: Description
+    parent_ids: list[Label] = Field(default_factory=list, max_length=32)
+
+
+@register
+class CandidateAliasAdded(CandidateLedgerEvent):
+    event_type: ClassVar[str] = "candidate_alias_added"
+    alias_id: Label
+    name: Label
+    source: Description
+
+
+@register
+class CandidateStatusChanged(CandidateLedgerEvent):
+    event_type: ClassVar[str] = "candidate_status_changed"
+    status: Literal["active", "paused", "eliminated", "advanced"]
+    reason: Description
+
+
+@register
+class CandidatesMerged(CandidateLedgerEvent):
+    event_type: ClassVar[str] = "candidates_merged"
+    target_id: Label
+    reason: Description
+
+
+@register
+class CandidateSplit(CandidateLedgerEvent):
+    event_type: ClassVar[str] = "candidate_split"
+    reason: Description
+
+
+@register
+class ConstructRegistered(CandidateLedgerEvent):
+    event_type: ClassVar[str] = "construct_registered"
+    construct_id: Label
+    material_version_id: Label | None = None
+    format: Label
+    chains: dict[str, str] = Field(min_length=1, max_length=32)
+    variable_regions: dict[str, str] = Field(default_factory=dict, max_length=32)
+    parent_ids: list[Label] = Field(default_factory=list, max_length=32)
+    override_reason: Description | None = None
+
+    @field_validator("chains", "variable_regions")
+    @classmethod
+    def normalized(cls, value: dict[str, str]) -> dict[str, str]:
+        return normalize_regions(value)
+
+    @model_validator(mode="after")
+    def regions_in_chains(self) -> Self:
+        if any(
+            not any(region in chain for chain in self.chains.values())
+            for region in self.variable_regions.values()
+        ):
+            raise ValueError("Every declared variable region must occur in a registered chain")
+        return self
+
+
+@register
+class BatchRegistered(CandidateLedgerEvent):
+    event_type: ClassVar[str] = "batch_registered"
+    batch_id: Label
+    construct_id: Label | None = None
+    name: Label
+    host: Label | None = None
+    prepared_on: date | None = None
+    supplier: Label | None = None
+    material_version_id: Label
+
+
+class CandidateMeasurement(CandidateLedgerEvent, MeasurementFields):
+    """Candidate event with one evidence-bound value and its original units."""
+
+
+@register
+class CandidateMeasurementProposed(CandidateMeasurement):
+    event_type: ClassVar[str] = "candidate_measurement_proposed"
+    proposal_id: Label
+
+
+@register
+class CandidateMeasurementRecorded(CandidateMeasurement):
+    event_type: ClassVar[str] = "candidate_measurement_recorded"
+    measurement_id: Label
+    proposal_id: Label | None = None
+
+
+@register
+class CandidateMeasurementAttributed(CandidateLedgerEvent):
+    event_type: ClassVar[str] = "candidate_measurement_attributed"
+    measurement_id: Label
+    construct_id: Label | None = None
+    batch_id: Label | None = None
+    reason: Description
 
 
 class StaleDisclosureError(ValueError):

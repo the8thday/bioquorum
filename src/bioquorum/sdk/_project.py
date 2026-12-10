@@ -5,10 +5,11 @@ from collections.abc import AsyncIterator, Iterator, Sequence
 from contextlib import ExitStack, asynccontextmanager, contextmanager
 from pathlib import Path
 
-from bioquorum.application import materials, programs, record, usage, verify, workspace
+from bioquorum.application import candidates, materials, programs, record, usage, verify, workspace
 from bioquorum.application.controls import ArchivedSessionError, ConflictError, ResearchControls
 from bioquorum.application.model_consent import reconcile_disclosure_hosts
 from bioquorum.core.ids import is_id, new_id
+from bioquorum.sdk._candidate_ledger import CandidateLedger, LedgerRow, freeze_row
 from bioquorum.sdk._types import (
     Bundle,
     EvidenceValue,
@@ -148,6 +149,16 @@ class Project:
     def programs(self) -> tuple[Program, ...]:
         with self._active() as c:
             return tuple(Program(r["id"], r["name"]) for r in programs.list_programs(c))
+
+    def candidate_ledger(self) -> CandidateLedger:
+        """Read candidate records and outstanding conflicts at the current project revision."""
+        with self._active() as c:
+            return CandidateLedger.from_snapshot(candidates.snapshot(c))
+
+    def candidate(self, candidate_id: str) -> LedgerRow:
+        """Resolve a historical or current ID and return its immutable detail view."""
+        with self._active() as c:
+            return freeze_row(candidates.detail(c, candidate_id))
 
     def materials(self, program_id: str) -> tuple[Material, ...]:
         with self._active() as c:

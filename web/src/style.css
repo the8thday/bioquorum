@@ -607,3 +607,33 @@ td,th { padding:5px 8px;border-bottom:1px solid var(--line);text-align:left; }
 .hypothesis-version pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .hypothesis-version dd { margin-inline-start: 1rem; }
 .hypothesis-version dt { font-weight: 600; }
+
+#workspace.candidate-ledger { max-width:1100px; align-self:start; width:100%; }
+.candidate-heading,.candidate-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.candidate-heading { justify-content:space-between; }
+.candidate-heading h1,.candidate-heading h3,.candidate-heading p,.candidate-summary h2 { margin:0; }
+.candidate-layout { display:grid; grid-template-columns:minmax(150px,22%) minmax(0,1fr); gap:clamp(16px,3vw,40px); margin-top:26px; }
+.candidate-index label,.candidate-index>button { display:block; width:100%; }
+.candidate-index input[type=search] { width:100%; margin:4px 0 10px; }
+.candidate-index>button { background:transparent; border:0; border-radius:8px; padding:9px; text-align:left; overflow-wrap:anywhere; }
+.candidate-index>button[aria-current] { background:var(--wash); }
+.candidate-index small,.candidate-history li span { display:block; color:var(--muted); }
+.candidate-details,.candidate-form { min-width:0; overflow-wrap:anywhere; }
+.candidate-details>section,.candidate-history { margin-top:18px; border-top:1px solid var(--line); padding-top:14px; }
+.candidate-details ul { padding-left:20px; }
+.candidate-details dl { display:grid; grid-template-columns: minmax(80px,max-content) minmax(0,1fr); gap:4px 12px; margin:8px 0; }
+.candidate-details dt { color:var(--muted); }
+.candidate-details dd { margin:0; }
+.candidate-details .candidate-pair { display:contents; }
+.candidate-card { margin:10px 0; padding:10px 12px; background:var(--rail); border-radius:8px; }
+.candidate-card h4,.candidate-history p { margin:0; }
+.candidate-card h4 span { font-weight:500; margin-left:8px; }
+.candidate-form fieldset { margin:14px 0; border:1px solid var(--line); border-radius:8px; min-width:0; }
+.candidate-form .candidate-chain { margin-bottom:10px; }
+.candidate-history li { margin:8px 0; }
+.candidate-history li small,.candidate-history li code { display:block; }
+@media(max-width:740px) {
+  .candidate-layout { grid-template-columns:minmax(0,1fr); }
+  .candidate-index { max-height:240px; overflow:auto; }
+  .candidate-ledger .candidate-heading { align-items:flex-start; }
+}

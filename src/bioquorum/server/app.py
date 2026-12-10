@@ -40,6 +40,7 @@ from bioquorum.core.enums import Classification
 from bioquorum.provenance.cas import IntegrityError
 from bioquorum.runtime.sandbox import Isolation, IsolationUnavailable
 from bioquorum.server.accounts import account_routes
+from bioquorum.server.candidates import candidate_routes
 from bioquorum.server.comparisons import comparison_routes
 from bioquorum.server.hypotheses import hypothesis_routes
 from bioquorum.server.hypothesis_assistance import hypothesis_assistance_routes
@@ -829,6 +830,7 @@ def surface(controls: ResearchControls, host: str, *, library: bool = True) -> d
             ),
             *([] if controls.demo else [Mount("/example", app=offline_example)]),
             Route("/assets/{asset}", asset),
+            *candidate_routes(controls),
             *program_routes(controls),
             *hypothesis_routes(controls),
             *institutional_routes(controls),

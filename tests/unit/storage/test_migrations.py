@@ -17,7 +17,7 @@ def test_upgrade_preserves_events_and_rebuilds_projection(tmp_path, prior_versio
     store = EventStore(db)
     old = store.append(ev.SessionTitleSet(title="legacy"), session_id="S", actor=Actor.USER)
     with db.begin() as conn:
-        for table in ("program_sessions", "material_versions", "programs", "model_disclosures"):
+        for table in ("candidate_ledgers", "candidate_records", "program_sessions", "material_versions", "programs", "model_disclosures"):
             conn.exec_driver_sql(f"DROP TABLE {table}")
         conn.execute(
             text("UPDATE schema_meta SET value = :version WHERE key = 'version'"),
@@ -48,7 +48,7 @@ def test_upgrade_preserves_events_and_rebuilds_projection(tmp_path, prior_versio
 
 def test_new_db_has_current_revision(db):
     with db.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0005"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0006"
 
 
 def test_version_four_upgrades_with_no_implicit_model_consent(tmp_path):
@@ -60,6 +60,8 @@ def test_version_four_upgrades_with_no_implicit_model_consent(tmp_path):
         actor=Actor.USER,
     )
     with db.begin() as conn:
+        conn.exec_driver_sql("DROP TABLE candidate_records")
+        conn.exec_driver_sql("DROP TABLE candidate_ledgers")
         conn.exec_driver_sql("DROP TABLE model_disclosures")
         conn.exec_driver_sql("UPDATE schema_meta SET value='4' WHERE key='version'")
         conn.exec_driver_sql("UPDATE alembic_version SET version_num='0004'")

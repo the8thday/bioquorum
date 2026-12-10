@@ -12,6 +12,7 @@ from bioquorum.core import events as ev
 from bioquorum.core.enums import CLASSIFICATION_ORDER, Actor, Classification
 from bioquorum.core.events import Event, EventPayload
 from bioquorum.storage import db as schema
+from bioquorum.storage.candidates import CANDIDATE_EVENT_TYPES
 from bioquorum.storage.comparisons import validate_comparison
 from bioquorum.storage.compute_jobs import validate as validate_compute_job
 from bioquorum.storage.compute_jobs import validate_attachment
@@ -277,6 +278,19 @@ class EventStore:
                         payload = payload.model_copy(
                             update={"event_range": (attachment.seq, attachment.seq)}
                         )
+                if isinstance(payload, ev.CandidateLedgerEvent) and written:
+                    # Atomic derivation registers a new candidate and its first construct.
+                    # Both commands carry the revision reviewed by the owner.
+                    first = entries[0][1]
+                    previous = written[-1]
+                    if (
+                        isinstance(first, ev.CandidateLedgerEvent)
+                        and first.project_id == payload.project_id
+                        and first.prior_revision == payload.prior_revision
+                        and previous.type in CANDIDATE_EVENT_TYPES
+                        and previous.payload["project_id"] == payload.project_id
+                    ):
+                        payload = payload.model_copy(update={"prior_revision": previous.id})
                 event = Event.build(
                     payload, session_id=session_id, seq=seq, actor=actor, causation_id=causation_id
                 )

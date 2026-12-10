@@ -36,6 +36,7 @@ FLAGS = (
     "skills",
     "program_context",
     "project_notes",
+    "candidate_proposals",
     "literature_subtasks",
     "subtasks",
     "specialists",
@@ -338,11 +339,12 @@ def save(controls: ResearchControls, edit: SettingsEdit) -> dict:
                 raise ValueError("Choose either a preset or custom switches")
             if preset:
                 patch["agent"] = {**preset, "subtasks": False, "specialists": False}
-                if ws.config.get("agent", {}).get("hypothesis_assistance"):
-                    patch["agent"]["hypothesis_assistance"] = False
+                for flag in ("hypothesis_assistance", "candidate_proposals"):
+                    if ws.config.get("agent", {}).get(flag):
+                        patch["agent"][flag] = False
         elif ws.profile_name != "custom" and patch.get("agent", {}).keys() & (
             profile_settings(ws.profile_name).keys()
-            | {"subtasks", "specialists", "hypothesis_assistance"}
+            | {"subtasks", "specialists", "hypothesis_assistance", "candidate_proposals"}
         ):
             patch["profile"] = {"name": "custom"}
         if set(patch) == {"connection"}:

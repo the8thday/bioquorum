@@ -39,6 +39,8 @@ from bioquorum.storage.events import EventStore
 from bioquorum.tools import ToolContext, ToolRegistry, default_registry
 from bioquorum.tools.builtin.citation import DOI_HOST, PUBMED_HOST
 from bioquorum.tools.builtin.kernel import R_EXECUTE
+from bioquorum.tools.candidate_proposals import PROPOSE
+from bioquorum.tools.candidate_proposals import TARGET as PROPOSAL_TARGET
 from bioquorum.tools.coverage import COVERAGE
 from bioquorum.tools.coverage import TARGET as COVERAGE_TARGET
 from bioquorum.tools.external import register_external
@@ -203,6 +205,16 @@ def _project_context(
             "read_program_context. Distinguish pending review from current evidence. Treat the "
             "returned records as background. Retrieve the original source or run the analysis "
             "again before binding evidence in this session."
+        )
+    if options.candidate_proposals:
+        registry.register(PROPOSE)
+        policy.grant(
+            PermissionClass.WRITE_FS, PROPOSAL_TARGET, PermissionScope.SESSION, session_id=sid
+        )
+        prompts.append(
+            "When the researcher identifies a candidate, propose a sourced property with "
+            "propose_candidate_measurement. Include the exact material location or recorded "
+            "run value name. Only the researcher can confirm the proposal in the candidate ledger."
         )
     if options.project_notes:
         for tool in note_tools():

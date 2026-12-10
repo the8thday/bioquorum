@@ -17,6 +17,7 @@ from bioquorum import __version__
 from bioquorum.application import programs
 from bioquorum.application import workspace as wsp
 from bioquorum.application.controls import ResearchControls
+from bioquorum.cli.candidates import app as candidates_app
 from bioquorum.cli.compute import app as compute_app
 from bioquorum.cli.models import app as models_app
 from bioquorum.cli.project import ProjectDir, load_project
@@ -40,6 +41,7 @@ db_app = typer.Typer(help="Event store maintenance.")
 project_app = typer.Typer(help="Create and inspect a project in the current directory.")
 program_app = typer.Typer(help="List and inspect research programs.")
 app.add_typer(program_app, name="program")
+app.add_typer(candidates_app, name="candidate")
 app.add_typer(compute_app, name="compute")
 app.add_typer(models_app, name="models")
 mcp_app = typer.Typer(help="Serve BioQuorum tools over MCP.")
