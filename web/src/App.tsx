@@ -121,7 +121,12 @@ export function App() {
     // Only an explicit new draft should discard the pending upload session and tool mode.
     setSelection(current => ({id, project, fill, draft,
       draftKey: home === "new" ? version : id ? undefined : current?.draftKey}));
-    requestAnimationFrame(() => document.getElementById("session-name")?.focus());
+    // A new draft focuses its question field when Session mounts.
+    if (home !== "new") {
+      requestAnimationFrame(() => {
+        if (version === navigation.current) document.getElementById("session-name")?.focus();
+      });
+    }
   }
   useEffect(() => {
     const focus = () => { void refreshProject().catch(e => setError(errorMessage(e))); };

@@ -29,6 +29,17 @@ async function sessionAction(page, name) {
   await page.getByRole("button", {name, exact: true}).click();
 }
 
+async function startNewSession(page) {
+  await page.getByRole("button", {name: "New session", exact: true}).click();
+  await page.waitForFunction(() => document.activeElement?.id === "question");
+  // A pending navigation callback must not steal focus on the next frame.
+  const focused = await page.evaluate(async () => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return document.activeElement?.id;
+  });
+  assert.equal(focused, "question", "A new draft keeps keyboard focus in the question field");
+}
+
 async function verifyProjectNote(page) {
   const first = await page.context().newPage();
   await first.goto(page.url());
@@ -471,8 +482,7 @@ async function verifyConversation(page) {
       await page.locator("#settings-dialog").waitFor({state:"hidden"});
       await page.keyboard.press("Escape");
       await page.getByRole("region",{name:"Model setup"}).getByText("openai:gpt-test-from-account").waitFor();
-      await page.getByRole("button", {name:"New session", exact:true}).click();
-      await page.waitForFunction(() => document.activeElement === document.getElementById("question"));
+      await startNewSession(page);
       const createdLocal = await page.request.post(new URL(path+"api/sessions",page.url()).href, {data:{title:"Local session"},headers:{Origin:new URL(page.url()).origin}});
       assert.ok(createdLocal.ok());
       await page.goto(new URL(path, page.url()).href);
@@ -685,8 +695,7 @@ async function verifyConversation(page) {
     }
     if (process.env.BQ_TEST_UPLOAD) {
       const button=name=>page.getByRole("button",{name,exact:true});
-      await button("New session").click();
-      await page.waitForFunction(() => document.activeElement === document.getElementById("question"));
+      await startNewSession(page);
       const question = page.getByLabel("Research question");
       const permission = page.getByLabel("Permission mode", {exact:true});
       await question.fill("Unsubmitted draft");
@@ -697,8 +706,7 @@ async function verifyConversation(page) {
       await page.getByRole("dialog",{name:"Attach a file"}).getByRole("button",{name:"Attach file",exact:true}).click();
       await page.getByRole("list",{name:"Attached files"}).getByText("old-study.csv").waitFor();
       const previous = (await (await created).json()).id;
-      await button("New session").click();
-      await page.waitForFunction(() => document.activeElement === document.getElementById("question"));
+      await startNewSession(page);
       assert.equal(await question.inputValue(),"");
       assert.equal(await permission.inputValue(),"auto");
       assert.equal(await page.getByRole("list",{name:"Attached files"}).count(),0);
