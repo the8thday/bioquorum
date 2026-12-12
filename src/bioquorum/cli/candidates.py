@@ -9,7 +9,7 @@ from typing import Annotated
 
 import typer
 
-from bioquorum.application import candidates
+from bioquorum.application import candidates, construct_checks
 from bioquorum.application.controls import ResearchControls
 from bioquorum.cli.project import ProjectDir, load_project
 
@@ -45,6 +45,23 @@ def show(candidate_id: str, project: ProjectDir = Path(".")) -> None:
     """Resolve a candidate ID and show its records, sources and history."""
     with _controls(project) as controls:
         _print(candidates.detail(controls, candidate_id))
+
+
+@app.command("check")
+def check(
+    ctx: typer.Context,
+    construct_id: str,
+    scheme: Annotated[str, typer.Option(help="IMGT, Kabat or Chothia")] = "IMGT",
+    project: ProjectDir = Path("."),
+) -> None:
+    """Check a registered construct against its source, without assigning evidence grades."""
+    with _controls(project, ctx) as controls:
+        command = {
+            "construct_id": construct_id,
+            "scheme": scheme,
+            "prior_revision": candidates.snapshot(controls)["revision"],
+        }
+        _print(asyncio.run(construct_checks.execute(controls, command)))
 
 
 @app.command("create")

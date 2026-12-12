@@ -509,6 +509,44 @@ async def _serve(ws: wsp.Workspace, allow: list[PermissionClass], external: bool
             await ctx.kernels.shutdown_all()
 
 
+@mcp_app.command("antibody")
+def mcp_antibody(ctx: typer.Context, project: ProjectDir = Path(".")) -> None:
+    """Serve only caller-supplied antibody checks over stdio. Audit inputs in this project."""
+    from bioquorum.core.enums import PermissionScope
+    from bioquorum.policy.permissions import PermissionPolicy
+    from bioquorum.tools import ToolContext, ToolRegistry
+    from bioquorum.tools.antibody import CHECK_SEQUENCES
+
+    ws = load_project(project, ctx)
+    store = EventStore(ws.database())
+    try:
+        sid = wsp.start_session(ws, store, "mcp antibody")
+        registry = ToolRegistry([CHECK_SEQUENCES])
+        policy = PermissionPolicy()
+        policy.grant(
+            CHECK_SEQUENCES.permission,
+            CHECK_SEQUENCES.name,
+            PermissionScope.SESSION,
+            session_id=sid,
+        )
+        for permission, target in ws.config.get("permissions", {}).get("revoked", []):
+            policy.revoke(PermissionClass(permission), target)
+        context = ToolContext(
+            store=store,
+            session_id=sid,
+            project_id=ws.project_id,
+            permissions=policy,
+            classification=ws.classification,
+            workdir=ws.root,
+        )
+        server = build_server(
+            registry.definitions(), mcp_call_fn(registry, context), version=__version__
+        )
+        asyncio.run(serve_stdio(server))
+    finally:
+        store.db.engine.dispose()
+
+
 @mcp_app.command("record")
 def mcp_record(
     server: Annotated[str, typer.Argument(help="Server name from bioquorum.toml")],

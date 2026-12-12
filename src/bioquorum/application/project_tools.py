@@ -6,6 +6,7 @@ from bioquorum.application.controls import ResearchControls
 from bioquorum.core.enums import Actor, PermissionClass, PermissionScope
 from bioquorum.policy.permissions import PermissionPolicy
 from bioquorum.tools import ToolContext, ToolSpec, invoke
+from bioquorum.tools.construct_checks import CHECK_CONSTRUCT
 
 
 async def invoke_project(
@@ -13,7 +14,10 @@ async def invoke_project(
 ) -> str:
     if controls.demo:
         raise ValueError("Open a research project to change programs or materials")
-    if tool.permission is not PermissionClass.WRITE_FS or tool.target is not None:
+    construct_read = tool is CHECK_CONSTRUCT and tool.permission is PermissionClass.READ_FS
+    if tool.target is not None or (
+        tool.permission is not PermissionClass.WRITE_FS and not construct_read
+    ):
         raise ValueError("Expected a local project command with a fixed target")
     ws = controls.ws
     policy = PermissionPolicy()

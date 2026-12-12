@@ -1,0 +1,122 @@
+[
+  {
+    "id": "a",
+    "scheme": "IMGT",
+    "chains": {
+      "H": "EVQLVESGGGLVQPGGSLRLSCAASGFNIKDTYIHWVRQAPGKGLEWVARIYPTNGYTRYADSVKGRFTISADTSKNTAYLQMNSLRAEDTAVYYCSRWGGDGFYAMDYWGQGTLVTVSS",
+      "L": "DIQMTQSPSSLSASVGDRVTITCRASQDVNTAVAWYQQKPGKAPKLLIYSASFLYSGVPSRFSGSRSGTDFTLTISSLQPEDFATYYCQQHYTTPPTFGQGTKVEIK"
+    },
+    "records": [
+      {
+        "source": "report-1",
+        "chains": {
+          "H": "EVQLVESGGGLVQPGGSLRLSCAASGFNIKDTYIHWVRQAPGKGLEWVARIYPTNGYTRYADSVKGRFTISADTSKNTAYLQMNSLRAEDTAVYYCSRWGGDGFYAMDYWGQGTLVTVSS",
+          "L": "DIQMTQSPSSLSASVGDRVTITCRASQDVNTAVAWYQQKPGKAPKLLIYSASFLYSGVPSRFSGSRSGTDFTLTISSLQPEDFATYYCQQHYTTPPTFGQGTKVEIK"
+        },
+        "scheme": "IMGT"
+      }
+    ]
+  },
+  {
+    "id": "b",
+    "scheme": "Kabat",
+    "chains": {
+      "H": "EVQLVESGGGLVQPGGSLRLSCAASGFNIKDTYIHWVRQAPGKGLEWVARIYPTNGYTRYADSVKGRFTISADTSKNTAYLQMNSLRAEDTAVYYCSRWGGDGFYAMDYWGQGTLVTVSS"
+    },
+    "records": [
+      {
+        "source": "report-2",
+        "chains": {
+          "H": "EVQLVESGGGLVQPGGSLRLSCAASGFNIKDTYIHWVRQAPGKGLEWVARIYPTNGYTRYADSVKGRFTISADTSKNTAYLQMNSLRAEDTAVYYCSRWGGDGFYAMDYWGQGTLVTVSS"
+        },
+        "scheme": "Chothia"
+      }
+    ]
+  },
+  {
+    "id": "c",
+    "scheme": "Chothia",
+    "chains": {
+      "H": "EVQLVESGGGLVQPGGSLRLSCAASGFNIKDTYIHWVRQAPGKGLEWVARIYPTNGYTRYADSVKGRFTISADTSKNTAYLQMNSLRAEDTAVYYCSRWGGDGFYAMDYWGQGTLVTVSS"
+    },
+    "records": [
+      {
+        "source": "report-3",
+        "chains": {
+          "H": "EVQLVESGGGLVQPGGSLRLSCAASGFNIKDTYIHWVRQAPGKGLEWVARIYPTNGYTRYADSVKGRFTISADTSKNTAYLQMNSLRAEDTAVYYCSRWCGGSNATDGFYAMDYWGQGTLVTVSS"
+        },
+        "scheme": "Chothia"
+      }
+    ]
+  },
+  {
+    "id": "d",
+    "scheme": "IMGT",
+    "chains": {
+      "VH": "EVQLVESGGGLVQPGGSLRLSCAASGFNIKDTYIHWVRQAPGKGLEWVARIYPTNGYTRYADSVKGRFTISADTSKNTAYLQMNSLRAEDTAVYYCSRWCGGSNATDGFYAMDYWGQGTLVTVSS"
+    },
+    "records": [
+      {
+        "source": "report-4",
+        "chains": {
+          "VH": "EVQLVESGGGLVQPGGSLRLSCAASGFNIKDTYIHWVRQAPGKGLEWVARIYPTNGYTRYADSVKGRFTISADTSKNTAYLQMNSLRAEDTAVYYCSRWCGGSNATDGFYAMDYWGQGTLVTVSS"
+        },
+        "scheme": "IMGT"
+      },
+      {
+        "source": "report-5",
+        "chains": {
+          "VH": "EVQLVESGGGLVQPGGSLRLSCAASGFNIKDTYIHWVRQAPGKGLEWVARIYPTNGYTRYADSVKGRFTISADTSKNTAYLQMNSLRAEDTAVYYCSRWGGDGFYAMDYWGQGTLVTVSS"
+        },
+        "scheme": "Kabat"
+      }
+    ]
+  },
+  {
+    "id": "e",
+    "scheme": "Kabat",
+    "chains": {
+      "L": "DIQMTQSPSSLSASVGDRVTITCRASQDVNTAVAWYQQKPGKAPKLLIYSASFLYSGVPSRFSGSRSGTDFTLTISSLQPEDFATYYCQQHYTTPPTFGQGTKVEIK"
+    },
+    "records": [
+      {
+        "source": "report-6",
+        "chains": {
+          "L": "DIQMTQSPSSLSASVGDRVTITCRASQDVNTAVAWYQQKPGKAPKLLIYSASFLYSGVPSRFSGSRSGTDFTLTISSLQPEDFATYYCQQHYTTPPTFGQGTKVEIK"
+        },
+        "scheme": "EU"
+      }
+    ]
+  },
+  {
+    "id": "f",
+    "scheme": "Chothia",
+    "chains": {
+      "L": "DIQMTQSPSSLSASVGDRVTITCRASQDVNTAVAWYQQKPGKAPKLLIYSASFLYSGVPSRFSGSRSGTDFTLTISSLQPEDFATYYCQQHYTTPPTFGQGTKVEIK"
+    },
+    "records": []
+  },
+  {
+    "id": "g",
+    "scheme": "IMGT",
+    "chains": {
+      "sample": "NGSNATNDGDTMWNPT"
+    },
+    "records": [
+      {
+        "source": "report-7",
+        "chains": {
+          "sample": "ngs natndgdtmwnpt"
+        }
+      }
+    ]
+  },
+  {
+    "id": "h",
+    "scheme": "IMGT",
+    "chains": {
+      "sample": "EAAANPSTAG"
+    },
+    "records": []
+  }
+]

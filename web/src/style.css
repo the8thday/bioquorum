@@ -628,6 +628,17 @@ td,th { padding:5px 8px;border-bottom:1px solid var(--line);text-align:left; }
 .candidate-card { margin:10px 0; padding:10px 12px; background:var(--rail); border-radius:8px; }
 .candidate-card h4,.candidate-history p { margin:0; }
 .candidate-card h4 span { font-weight:500; margin-left:8px; }
+.construct-checks { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+.construct-checks .candidate-heading { margin-bottom:10px; }
+.construct-checks .candidate-actions { font-size:.86rem; }
+.construct-checks h5 { margin:16px 0 4px; font-size:.9rem; }
+.construct-checks table { width:100%; background:white; font-variant-numeric:tabular-nums; }
+.construct-checks .table-scroll { margin:6px 0 12px; border-radius:6px; }
+.construct-checks th { font-weight:600; }
+@media (max-width:680px) {
+  .construct-checks table { min-width:450px; }
+  .construct-checks dl { grid-template-columns:minmax(0,1fr); }
+}
 .candidate-form fieldset { margin:14px 0; border:1px solid var(--line); border-radius:8px; min-width:0; }
 .candidate-form .candidate-chain { margin-bottom:10px; }
 .candidate-history li { margin:8px 0; }

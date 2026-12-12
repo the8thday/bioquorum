@@ -1,5 +1,7 @@
 /* Drive the installed workbench against an isolated migrated project, without a model or kernel. */
 const assert = require("node:assert/strict");
+const {readFileSync} = require("node:fs");
+const {join} = require("node:path");
 
 module.exports = async function verifyCandidates(page) {
   const button = (owner, name) => owner.getByRole("button", {name, exact: true});
@@ -36,6 +38,8 @@ module.exports = async function verifyCandidates(page) {
   await dialog.getByLabel("Creation source").fill("Intake sheet, row 7");
   await save(dialog, "Register candidate");
   await record.getByText(/Sequence not determined/).waitFor();
+  await record.getByText("Not checked · no sequence").waitFor();
+  assert.equal(await button(record, "Run checks").count(), 0);
   const originalUrl = page.url();
   const candidateId = new URL(originalUrl).searchParams.get("candidate");
   assert.ok(candidateId);
@@ -46,15 +50,48 @@ module.exports = async function verifyCandidates(page) {
   await record.getByText(/Shared alias/).waitFor();
 
   dialog = await openEditor("Register construct", record);
-  await dialog.getByLabel("Molecular format").fill("Fab");
-  await dialog.getByRole("group", {name: "Chains"}).getByLabel("Amino acid sequence").fill("ACDEFG");
+  const fasta = readFileSync(join(__dirname, "../../examples/v11/data/1N8Z.fasta"), "utf8");
+  const heavy = fasta.split(">1N8Z_2|")[1].split(/\r?\n/)[1];
+  await dialog.getByLabel("Molecular format").fill("Fab heavy chain");
+  await dialog.getByRole("group", {name: "Chains"}).getByLabel("Amino acid sequence").fill(heavy);
   const regions = dialog.getByRole("group", {name: "Variable regions"});
   await button(regions, "Add variable region").click();
   await regions.getByLabel("Label", {exact: true}).fill("VH");
-  await regions.getByLabel("Amino acid sequence").fill("CDE");
+  await regions.getByLabel("Amino acid sequence").fill(heavy.slice(0,120));
   await save(dialog, "Register construct");
   await record.getByText(/Sequence registered/).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("candidate"), candidateId);
+
+  await record.locator("summary").filter({hasText:"Fab heavy chain"}).click();
+  const checks = record.getByRole("region", {name:"Domain checks"});
+  const scheme = checks.getByLabel("Numbering scheme");
+  const cdrs = checks.getByRole("table", {name:/CDR boundaries/});
+  await checks.getByText("Not checked in this view.").waitFor();
+  await page.route("**/api/candidates/checks", async route => {
+    const current = await (await route.fetch()).json();
+    await route.fulfill({json:{...current,revision:"stale"}});
+  }, {times:1});
+  await button(checks, "Run checks").click();
+  await checks.getByRole("alert").filter({hasText:/Refresh the ledger/}).waitFor();
+  assert.equal(await cdrs.count(), 0);
+  for (const [name, firstCDR] of [["IMGT","GFNIKDTY"], ["Kabat","DTYIH"], ["Chothia","GFNIKDT"]]) {
+    await scheme.selectOption(name);
+    assert.equal(await cdrs.count(), 0);
+    const response = page.waitForResponse(r => r.url().endsWith("/api/candidates/checks"));
+    await button(checks, "Run checks").click();
+    const received = await response;
+    assert.equal(received.status(), 200, await received.text());
+    const report = await received.json();
+    assert.equal(report.scheme, name);
+    assert.equal(report.domains.length, 1);
+    assert.equal(report.domains[0].cdrs.length, 3);
+    await cdrs.getByText(firstCDR, {exact:true}).waitFor();
+    await checks.getByText("Not requested", {exact:true}).waitFor();
+    await checks.getByText("Deamidation", {exact:true}).first().waitFor();
+  }
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.setViewportSize({width:1280,height:900});
 
   dialog = await openEditor("Register batch", record);
   await dialog.getByLabel("Construct", {exact: true}).selectOption({index: 1});
@@ -62,6 +99,8 @@ module.exports = async function verifyCandidates(page) {
   await dialog.getByLabel("Supplier").fill("Source lab");
   await dialog.getByLabel("Material version").selectOption({index: 1});
   await save(dialog, "Register batch");
+  await checks.getByText("Not checked in this view.").waitFor();
+  assert.equal(await cdrs.count(), 0);
 
   for (const [value, kind] of [["3.4", "measured"], ["3.8", "predicted"]]) {
     dialog = await openEditor("Record measurement", record);

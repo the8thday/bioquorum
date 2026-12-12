@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorMessage, request, sessionPath } from "./api";
 import { CandidateEditor } from "./CandidateEditor";
+import { ConstructChecks } from "./ConstructChecks";
 import { Dialog } from "./Dialog";
 import {ImportHistory, MeasuredEvidence, Rejections} from "./MeasuredEvidence";
 import {MeasurementEditor, type EvidenceEdit, type ImportResult} from "./MeasurementEditor";
@@ -14,7 +15,7 @@ export function CandidateSummary({candidate}: {candidate:Candidate}) {
     <p><strong>{statusNames[candidate.status]}</strong> · {candidate.sequence_status==="sequenced" ? "Sequence registered" : "Sequence not determined"}</p>
     <dl><dt>Candidate ID</dt><dd><code>{candidate.id}</code></dd>
       <dt>Creation source</dt><dd>{candidate.source}</dd>
-      <dt>Domain checks</dt><dd>{candidate.sequence_status==="sequenced" ? "Not checked" : "Not checked · no sequence"}</dd></dl>
+      <dt>Domain checks</dt><dd>{candidate.sequence_status==="sequenced" ? "Open a construct to run checks" : "Not checked · no sequence"}</dd></dl>
   </header>;
 }
 function SourceRun({id,session,locator,close}: {id:string;session:string;locator:string;close:()=>void}) {
@@ -140,6 +141,7 @@ function CandidateDetail({data,selected,edit,select,evidenceEdit}: {data:Candida
           {d.changes?.length ? <ul aria-label="Variable region differences">{d.changes.map((v,i)=><li key={i}>{v.region}, parent position {v.start} · {v.previous || "∅"} → {v.replacement || "∅"}</li>)}</ul> :
             <p>{d.changes ? "Declared variable regions match." : "Variable regions unavailable for comparison."}</p>}</div>)}
         {data.sequence_conflicts.filter(x=>x.construct_ids.includes(c.id)).map(x=><p key={x.sequence_hash} className="warning">Matching construct sequences · {x.candidate_ids.map(candidateLink)}</p>)}
+        <ConstructChecks key={selected.id+"-"+data.revision} construct={c} revision={data.revision}/>
       </details>)}
     </section>
     <section><div className="candidate-heading"><h3>Batches</h3>{!old && button("register_batch")}</div>

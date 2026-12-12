@@ -7,7 +7,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from bioquorum.application import candidates, measured
+from bioquorum.application import candidates, construct_checks, measured
 from bioquorum.application.controls import ResearchControls
 from bioquorum.server.request_body import read_body
 
@@ -33,6 +33,11 @@ def candidate_routes(controls: ResearchControls) -> list[Route]:
         result = await measured.execute(controls, command.root)
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
+    async def checks(request: Request) -> JSONResponse:
+        command = await read_body(request, LedgerCommand)
+        result = await construct_checks.execute(controls, command.root)
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
     async def run(request: Request) -> JSONResponse:
         data = candidates.inspect_run(controls, request.path_params["rid"])
         return JSONResponse(data, headers={"Cache-Control": "no-store"})
@@ -44,6 +49,7 @@ def candidate_routes(controls: ResearchControls) -> list[Route]:
     return [
         Route("/api/candidates", ledger, methods=["GET", "POST"]),
         Route("/api/candidates/measured", measurements, methods=["POST"]),
+        Route("/api/candidates/checks", checks, methods=["POST"]),
         Route("/api/candidates/runs/{rid}", run),
         Route("/api/candidates/{candidate_id}", detail),
     ]

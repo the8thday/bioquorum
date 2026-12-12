@@ -1,0 +1,290 @@
+{
+  "4NYL_2": {
+    "chain": "H",
+    "sequence": "EVQLVESGGGLVQPGRSLRLSCAASGFTFDDYAMHWVRQAPGKGLEWVSAITWNSGHIDYADSVEGRFTISRDNAKNSLYLQMNSLRAEDTAVYYCAKVSYLSTASSLDYWGQGTLVTVSSASTKGPSVFPLAPSSKSTSGGTAALGCLVKDYFPEPVTVSWNSGALTSGVHTFPAVLQSSGLYSLSSVVTVPSSSLGTQTYICNVNHKPSNTKVDKKVEPKSCHHHHHH",
+    "cdr": {
+      "IMGT": [
+        [
+          26,
+          33
+        ],
+        [
+          51,
+          58
+        ],
+        [
+          97,
+          110
+        ]
+      ],
+      "Kabat": [
+        [
+          31,
+          35
+        ],
+        [
+          50,
+          66
+        ],
+        [
+          99,
+          110
+        ]
+      ],
+      "Chothia": [
+        [
+          26,
+          32
+        ],
+        [
+          52,
+          57
+        ],
+        [
+          99,
+          110
+        ]
+      ]
+    }
+  },
+  "4NYL_1": {
+    "chain": "K",
+    "sequence": "DIQMTQSPSSLSASVGDRVTITCRASQGIRNYLAWYQQKPGKAPKLLIYAASTLQSGVPSRFSGSGSGTDFTLTISSLQPEDVATYYCQRYNRAPYTFGQGTKVEIKRTVAAPSVFIFPPSDEQLKSGTASVVCLLNNFYPREAKVQWKVDNALQSGNSQESVTEQDSKDSTYSLSSTLTLSKADYEKHKVYACEVTHQGLSSPVTKSFNRGEC",
+    "cdr": {
+      "IMGT": [
+        [
+          27,
+          32
+        ],
+        [
+          50,
+          52
+        ],
+        [
+          89,
+          97
+        ]
+      ],
+      "Kabat": [
+        [
+          24,
+          34
+        ],
+        [
+          50,
+          56
+        ],
+        [
+          89,
+          97
+        ]
+      ],
+      "Chothia": [
+        [
+          24,
+          34
+        ],
+        [
+          50,
+          56
+        ],
+        [
+          89,
+          97
+        ]
+      ]
+    }
+  },
+  "5GGR_2": {
+    "chain": "K",
+    "sequence": "EIVLTQSPATLSLSPGERATLSCRASQSVSSYLAWYQQKPGQAPRLLIYDASNRATGIPARFSGSGSGTDFTLTISSLEPEDFAVYYCQQSSNWPRTFGQGTKVEIKRTVAAPSVFIFPPSDEQLKSGTASVVCLLNNFYPREAKVQWKVDNALQSGNSQESVTEQDSKDSTYSLSSTLTLSKADYEKHKVYACEVTHQGLSSPVTKSFNRGEC",
+    "cdr": {
+      "IMGT": [
+        [
+          27,
+          32
+        ],
+        [
+          50,
+          52
+        ],
+        [
+          89,
+          97
+        ]
+      ],
+      "Kabat": [
+        [
+          24,
+          34
+        ],
+        [
+          50,
+          56
+        ],
+        [
+          89,
+          97
+        ]
+      ],
+      "Chothia": [
+        [
+          24,
+          34
+        ],
+        [
+          50,
+          56
+        ],
+        [
+          89,
+          97
+        ]
+      ]
+    }
+  },
+  "5GGR_1": {
+    "chain": "H",
+    "sequence": "QVQLVESGGGVVQPGRSLRLDCKASGITFSNSGMHWVRQAPGKGLEWVAVIWYDGSKRYYADSVKGRFTISRDNSKNTLFLQMNSLRAEDTAVYYCATNDDYWGQGTLVTVSSASTKGPSVFPLAPSSKSTSGGTAALGCLVKDYFPEPVTVSWNSGALTSGVHTFPAVLQSSGLYSLSSVVTVPSSSLGTQTYICNVNHKPSNTKVDKKVEPKSCDKTHHHHHH",
+    "cdr": {
+      "IMGT": [
+        [
+          26,
+          33
+        ],
+        [
+          51,
+          58
+        ],
+        [
+          97,
+          102
+        ]
+      ],
+      "Kabat": [
+        [
+          31,
+          35
+        ],
+        [
+          50,
+          66
+        ],
+        [
+          99,
+          102
+        ]
+      ],
+      "Chothia": [
+        [
+          26,
+          32
+        ],
+        [
+          52,
+          57
+        ],
+        [
+          99,
+          102
+        ]
+      ]
+    }
+  },
+  "5JXE_3": {
+    "chain": "H",
+    "sequence": "QVQLVQSGVEVKKPGASVKVSCKASGYTFTNYYMYWVRQAPGQGLEWMGGINPSNGGTNFNEKFKNRVTLTTDSSTTTAYMELKSLQFDDTAVYYCARRDYRFDMGFDYWGQGTTVTVSSASTKGPSVFPLAPCSRSTSESTAALGCLVKDYFPEPVTVSWNSGALTSGVHTFPAVLQSSGLYSLSSVVTVPSSSLGTKTYTCNVDHKPSNTKVDKRV",
+    "cdr": {
+      "IMGT": [
+        [
+          26,
+          33
+        ],
+        [
+          51,
+          58
+        ],
+        [
+          97,
+          109
+        ]
+      ],
+      "Kabat": [
+        [
+          31,
+          35
+        ],
+        [
+          50,
+          66
+        ],
+        [
+          99,
+          109
+        ]
+      ],
+      "Chothia": [
+        [
+          26,
+          32
+        ],
+        [
+          52,
+          57
+        ],
+        [
+          99,
+          109
+        ]
+      ]
+    }
+  },
+  "5JXE_2": {
+    "chain": "K",
+    "sequence": "EIVLTQSPATLSLSPGERATLSCRASKGVSTSGYSYLHWYQQKPGQAPRLLIYLASYLESGVPARFSGSGSGTDFTLTISSLEPEDFAVYYCQHSRDLPLTFGGGTKVEIKRTVAAPSVFIFPPSDEQLKSGTASVVCLLNNFYPREAKVQWKVDNALQSGNSQESVTEQDSKDSTYSLSSTLTLSKADYEKHKVYACEVTHQGLSSPVTKSFNRGEC",
+    "cdr": {
+      "IMGT": [
+        [
+          27,
+          36
+        ],
+        [
+          54,
+          56
+        ],
+        [
+          93,
+          101
+        ]
+      ],
+      "Kabat": [
+        [
+          24,
+          38
+        ],
+        [
+          54,
+          60
+        ],
+        [
+          93,
+          101
+        ]
+      ],
+      "Chothia": [
+        [
+          24,
+          38
+        ],
+        [
+          54,
+          60
+        ],
+        [
+          93,
+          101
+        ]
+      ]
+    }
+  }
+}

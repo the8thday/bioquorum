@@ -3,36 +3,7 @@
 import csv
 from pathlib import Path
 
-
-def fasta_records(path: Path) -> list[dict]:
-    if path.stat().st_size > 4 * 1024 * 1024:
-        raise ValueError("Sequence preview supports up to 4 MiB. Download the original.")
-    entries = []
-    name = None
-    parts: list[str] = []
-
-    def finish():
-        if not parts:
-            raise ValueError("Empty FASTA record")
-        entries.append(dict(record=len(entries) + 1, name=name, sequence="".join(parts)))
-
-    with path.open(encoding="utf-8-sig") as stream:
-        for raw in stream:
-            line = raw.strip()
-            if not line or line.startswith(";"):
-                continue
-            if line.startswith(">"):
-                if name is not None:
-                    finish()
-                name, parts = line[1:].strip(), []
-            elif name is None:
-                raise ValueError("Expected a FASTA header")
-            else:
-                parts.append("".join(line.split()))
-    if name is None:
-        raise ValueError("No FASTA records found")
-    finish()
-    return entries
+from bioquorum.provenance.fasta import fasta_records as fasta_records
 
 
 def _records(path: Path, fields: list[str]) -> list[dict]:

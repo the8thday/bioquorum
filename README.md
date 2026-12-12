@@ -12,7 +12,7 @@
 
 > **Scope narrowed on 2026-12-07.** BioQuorum now targets antibody discovery through PCC nomination as its single deep scenario ([ADR-064](docs/adr/064-antibody-vertical.md)). Target assessment, omics analysis and literature review keep their current capabilities as supporting steps. The workbench now tracks candidate identities, constructs, preparation batches and sourced measurements across research lines. Open **Candidate ledger** to follow a result back to its material version or recorded calculation. Register a CSV, XLSX or PDF report to track each measured value back to its cell or page, review its attribution and see which values need review after a correction. [Measured report workflow](docs/release/v1.6-acceptance.md#measured-evidence)
 
-Antibody-specific checks and PCC gate checklists are planned for later v1.6 steps. [Candidate ledger walkthrough](docs/release/v1.6-acceptance.md#candidate-ledger)
+Open a construct and select **Run checks** to inspect estimated IMGT, Kabat or Chothia CDRs, sequence flags and agreement with its registered FASTA. Unmapped domains remain unchecked. The standalone `bq mcp antibody` server accepts caller-supplied sequences and records inputs in the selected project. [Supported templates and evaluation](docs/release/v1.6-acceptance.md#antibody-checks) · [Candidate ledger walkthrough](docs/release/v1.6-acceptance.md#candidate-ledger)
 
 **v1.0 release candidate (`1.0.0rc1`) is ready for a research trial from the source checkout.** Explore four offline projects covering a TYK2 trial, donor-paired gene expression, a metformin evidence review and a sample-label correction. [Offline projects](docs/demo-v1.0.md) · [Handbook](docs/index.md) · [Release and acceptance status](docs/release/v1.0-acceptance.md)
 

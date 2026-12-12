@@ -1,0 +1,196 @@
+{
+  "a": {
+    "cdr": [
+      "H:CDR1:26-33",
+      "H:CDR2:51-58",
+      "H:CDR3:97-109",
+      "L:CDR1:27-32",
+      "L:CDR2:50-52",
+      "L:CDR3:89-97"
+    ],
+    "numbering": "checked",
+    "consistency": "checked",
+    "deamidation": [
+      "H:55",
+      "H:84"
+    ],
+    "isomerization": [
+      "H:31",
+      "H:62",
+      "H:73",
+      "H:90",
+      "H:102"
+    ],
+    "oxidation": [
+      "H:36",
+      "H:47",
+      "H:83",
+      "H:99",
+      "H:107",
+      "H:110",
+      "L:4",
+      "L:35"
+    ],
+    "n_glycosylation": [],
+    "unpaired_cysteine": []
+  },
+  "b": {
+    "cdr": [
+      "H:CDR1:31-35",
+      "H:CDR2:50-66",
+      "H:CDR3:99-109"
+    ],
+    "numbering": "flagged",
+    "consistency": "checked",
+    "deamidation": [
+      "H:55",
+      "H:84"
+    ],
+    "isomerization": [
+      "H:31",
+      "H:62",
+      "H:73",
+      "H:90",
+      "H:102"
+    ],
+    "oxidation": [
+      "H:36",
+      "H:47",
+      "H:83",
+      "H:99",
+      "H:107",
+      "H:110"
+    ],
+    "n_glycosylation": [],
+    "unpaired_cysteine": []
+  },
+  "c": {
+    "cdr": [
+      "H:CDR1:26-32",
+      "H:CDR2:52-57",
+      "H:CDR3:99-109"
+    ],
+    "numbering": "checked",
+    "consistency": "flagged",
+    "deamidation": [
+      "H:55",
+      "H:84"
+    ],
+    "isomerization": [
+      "H:31",
+      "H:62",
+      "H:73",
+      "H:90",
+      "H:102"
+    ],
+    "oxidation": [
+      "H:36",
+      "H:47",
+      "H:83",
+      "H:99",
+      "H:107",
+      "H:110"
+    ],
+    "n_glycosylation": [],
+    "unpaired_cysteine": []
+  },
+  "d": {
+    "cdr": [
+      "VH:CDR1:26-33",
+      "VH:CDR2:51-58",
+      "VH:CDR3:97-114"
+    ],
+    "numbering": "flagged",
+    "consistency": "flagged",
+    "deamidation": [
+      "VH:55",
+      "VH:84"
+    ],
+    "isomerization": [
+      "VH:31",
+      "VH:62",
+      "VH:73",
+      "VH:90",
+      "VH:107"
+    ],
+    "oxidation": [
+      "VH:36",
+      "VH:47",
+      "VH:83",
+      "VH:99",
+      "VH:112",
+      "VH:115"
+    ],
+    "n_glycosylation": [
+      "VH:104"
+    ],
+    "unpaired_cysteine": [
+      "VH:100"
+    ]
+  },
+  "e": {
+    "cdr": [
+      "L:CDR1:24-34",
+      "L:CDR2:50-56",
+      "L:CDR3:89-97"
+    ],
+    "numbering": "flagged",
+    "consistency": "checked",
+    "deamidation": [],
+    "isomerization": [],
+    "oxidation": [
+      "L:4",
+      "L:35"
+    ],
+    "n_glycosylation": [],
+    "unpaired_cysteine": []
+  },
+  "f": {
+    "cdr": [
+      "L:CDR1:24-34",
+      "L:CDR2:50-56",
+      "L:CDR3:89-97"
+    ],
+    "numbering": "not_checked",
+    "consistency": "not_checked",
+    "deamidation": [],
+    "isomerization": [],
+    "oxidation": [
+      "L:4",
+      "L:35"
+    ],
+    "n_glycosylation": [],
+    "unpaired_cysteine": []
+  },
+  "g": {
+    "cdr": [],
+    "numbering": "not_checked",
+    "consistency": "checked",
+    "deamidation": [
+      "sample:1"
+    ],
+    "isomerization": [
+      "sample:8",
+      "sample:10"
+    ],
+    "oxidation": [
+      "sample:12",
+      "sample:13"
+    ],
+    "n_glycosylation": [
+      "sample:1",
+      "sample:4"
+    ],
+    "unpaired_cysteine": []
+  },
+  "h": {
+    "cdr": [],
+    "numbering": "not_checked",
+    "consistency": "not_checked",
+    "deamidation": [],
+    "isomerization": [],
+    "oxidation": [],
+    "n_glycosylation": [],
+    "unpaired_cysteine": []
+  }
+}

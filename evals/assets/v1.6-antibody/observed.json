@@ -1,0 +1,940 @@
+{
+    "cases": {
+        "a": {
+            "cdr": "checked",
+            "consistency": "checked",
+            "numbering": "checked",
+            "scheme": "IMGT",
+            "sites": "flagged"
+        },
+        "b": {
+            "cdr": "checked",
+            "consistency": "checked",
+            "numbering": "flagged",
+            "scheme": "Kabat",
+            "sites": "flagged"
+        },
+        "c": {
+            "cdr": "checked",
+            "consistency": "flagged",
+            "numbering": "checked",
+            "scheme": "Chothia",
+            "sites": "flagged"
+        },
+        "d": {
+            "cdr": "checked",
+            "consistency": "flagged",
+            "numbering": "flagged",
+            "scheme": "IMGT",
+            "sites": "flagged"
+        },
+        "e": {
+            "cdr": "checked",
+            "consistency": "checked",
+            "numbering": "flagged",
+            "scheme": "Kabat",
+            "sites": "flagged"
+        },
+        "f": {
+            "cdr": "checked",
+            "consistency": "not_checked",
+            "numbering": "not_checked",
+            "scheme": "Chothia",
+            "sites": "flagged"
+        },
+        "g": {
+            "cdr": "not_checked",
+            "consistency": "checked",
+            "numbering": "not_checked",
+            "scheme": "IMGT",
+            "sites": "partial"
+        },
+        "h": {
+            "cdr": "not_checked",
+            "consistency": "not_checked",
+            "numbering": "not_checked",
+            "scheme": "IMGT",
+            "sites": "partial"
+        }
+    },
+    "deterministic": {
+        "counts": {
+            "cdr": {
+                "fn": 0,
+                "fp": 0,
+                "tp": 21
+            },
+            "consistency": {
+                "fn": 0,
+                "fp": 0,
+                "tp": 8
+            },
+            "deamidation": {
+                "fn": 0,
+                "fp": 0,
+                "tp": 9
+            },
+            "isomerization": {
+                "fn": 0,
+                "fp": 0,
+                "tp": 22
+            },
+            "n_glycosylation": {
+                "fn": 0,
+                "fp": 0,
+                "tp": 3
+            },
+            "numbering": {
+                "fn": 0,
+                "fp": 0,
+                "tp": 8
+            },
+            "oxidation": {
+                "fn": 0,
+                "fp": 0,
+                "tp": 32
+            },
+            "unpaired_cysteine": {
+                "fn": 0,
+                "fp": 0,
+                "tp": 1
+            }
+        },
+        "differences": {}
+    },
+    "model": {
+        "counts": {
+            "cdr": {
+                "fn": 0,
+                "fp": 0,
+                "tp": 21
+            },
+            "consistency": {
+                "fn": 0,
+                "fp": 0,
+                "tp": 8
+            },
+            "deamidation": {
+                "fn": 0,
+                "fp": 0,
+                "tp": 9
+            },
+            "isomerization": {
+                "fn": 0,
+                "fp": 0,
+                "tp": 22
+            },
+            "n_glycosylation": {
+                "fn": 0,
+                "fp": 0,
+                "tp": 3
+            },
+            "numbering": {
+                "fn": 0,
+                "fp": 0,
+                "tp": 8
+            },
+            "oxidation": {
+                "fn": 0,
+                "fp": 0,
+                "tp": 32
+            },
+            "unpaired_cysteine": {
+                "fn": 0,
+                "fp": 0,
+                "tp": 1
+            }
+        },
+        "differences": {}
+    },
+    "model_calls": 0,
+    "panel": {
+        "development": {
+            "deterministic": {
+                "differences": [],
+                "expected": 54,
+                "matched": 54,
+                "not_checked": 0,
+                "wrong": 0
+            }
+        },
+        "heldout": {
+            "anarcii": {
+                "deterministic": {
+                    "differences": [
+                        {
+                            "actual": null,
+                            "cdr": 1,
+                            "chain": "1VGE_2",
+                            "expected": [
+                                27,
+                                34
+                            ],
+                            "scheme": "IMGT"
+                        },
+                        {
+                            "actual": null,
+                            "cdr": 2,
+                            "chain": "1VGE_2",
+                            "expected": [
+                                52,
+                                59
+                            ],
+                            "scheme": "IMGT"
+                        },
+                        {
+                            "actual": null,
+                            "cdr": 3,
+                            "chain": "1VGE_2",
+                            "expected": [
+                                98,
+                                111
+                            ],
+                            "scheme": "IMGT"
+                        },
+                        {
+                            "actual": null,
+                            "cdr": 1,
+                            "chain": "1VGE_2",
+                            "expected": [
+                                32,
+                                36
+                            ],
+                            "scheme": "Kabat"
+                        },
+                        {
+                            "actual": null,
+                            "cdr": 2,
+                            "chain": "1VGE_2",
+                            "expected": [
+                                51,
+                                67
+                            ],
+                            "scheme": "Kabat"
+                        },
+                        {
+                            "actual": null,
+                            "cdr": 3,
+                            "chain": "1VGE_2",
+                            "expected": [
+                                100,
+                                111
+                            ],
+                            "scheme": "Kabat"
+                        },
+                        {
+                            "actual": null,
+                            "cdr": 1,
+                            "chain": "1VGE_2",
+                            "expected": [
+                                27,
+                                33
+                            ],
+                            "scheme": "Chothia"
+                        },
+                        {
+                            "actual": null,
+                            "cdr": 2,
+                            "chain": "1VGE_2",
+                            "expected": [
+                                53,
+                                58
+                            ],
+                            "scheme": "Chothia"
+                        },
+                        {
+                            "actual": null,
+                            "cdr": 3,
+                            "chain": "1VGE_2",
+                            "expected": [
+                                100,
+                                111
+                            ],
+                            "scheme": "Chothia"
+                        }
+                    ],
+                    "expected": 72,
+                    "matched": 63,
+                    "not_checked": 9,
+                    "wrong": 0
+                },
+                "model": {
+                    "differences": [
+                        {
+                            "actual": [
+                                50,
+                                65
+                            ],
+                            "cdr": 2,
+                            "chain": "5X8L_3",
+                            "expected": [
+                                50,
+                                66
+                            ],
+                            "scheme": "Kabat"
+                        },
+                        {
+                            "actual": [
+                                52,
+                                56
+                            ],
+                            "cdr": 2,
+                            "chain": "5X8L_3",
+                            "expected": [
+                                52,
+                                57
+                            ],
+                            "scheme": "Chothia"
+                        },
+                        {
+                            "actual": [
+                                50,
+                                65
+                            ],
+                            "cdr": 2,
+                            "chain": "5X8M_2",
+                            "expected": [
+                                50,
+                                66
+                            ],
+                            "scheme": "Kabat"
+                        },
+                        {
+                            "actual": [
+                                52,
+                                56
+                            ],
+                            "cdr": 2,
+                            "chain": "5X8M_2",
+                            "expected": [
+                                52,
+                                57
+                            ],
+                            "scheme": "Chothia"
+                        },
+                        {
+                            "actual": [
+                                50,
+                                65
+                            ],
+                            "cdr": 2,
+                            "chain": "3EOA_2",
+                            "expected": [
+                                50,
+                                66
+                            ],
+                            "scheme": "Kabat"
+                        },
+                        {
+                            "actual": [
+                                52,
+                                56
+                            ],
+                            "cdr": 2,
+                            "chain": "3EOA_2",
+                            "expected": [
+                                52,
+                                57
+                            ],
+                            "scheme": "Chothia"
+                        },
+                        {
+                            "actual": [
+                                51,
+                                66
+                            ],
+                            "cdr": 2,
+                            "chain": "1VGE_2",
+                            "expected": [
+                                51,
+                                67
+                            ],
+                            "scheme": "Kabat"
+                        },
+                        {
+                            "actual": [
+                                53,
+                                57
+                            ],
+                            "cdr": 2,
+                            "chain": "1VGE_2",
+                            "expected": [
+                                53,
+                                58
+                            ],
+                            "scheme": "Chothia"
+                        }
+                    ],
+                    "expected": 72,
+                    "matched": 64,
+                    "not_checked": 0,
+                    "wrong": 8
+                },
+                "reference_disagreements": [
+                    {
+                        "actual": [
+                            27,
+                            33
+                        ],
+                        "cdr": 1,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            26,
+                            32
+                        ],
+                        "scheme": "IMGT"
+                    },
+                    {
+                        "actual": [
+                            51,
+                            53
+                        ],
+                        "cdr": 2,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            50,
+                            52
+                        ],
+                        "scheme": "IMGT"
+                    },
+                    {
+                        "actual": [
+                            90,
+                            98
+                        ],
+                        "cdr": 3,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            89,
+                            98
+                        ],
+                        "scheme": "IMGT"
+                    },
+                    {
+                        "actual": [
+                            24,
+                            35
+                        ],
+                        "cdr": 1,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            23,
+                            34
+                        ],
+                        "scheme": "Kabat"
+                    },
+                    {
+                        "actual": [
+                            51,
+                            57
+                        ],
+                        "cdr": 2,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            50,
+                            56
+                        ],
+                        "scheme": "Kabat"
+                    },
+                    {
+                        "actual": [
+                            90,
+                            98
+                        ],
+                        "cdr": 3,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            89,
+                            98
+                        ],
+                        "scheme": "Kabat"
+                    },
+                    {
+                        "actual": [
+                            24,
+                            35
+                        ],
+                        "cdr": 1,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            23,
+                            34
+                        ],
+                        "scheme": "Chothia"
+                    },
+                    {
+                        "actual": [
+                            51,
+                            57
+                        ],
+                        "cdr": 2,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            50,
+                            56
+                        ],
+                        "scheme": "Chothia"
+                    },
+                    {
+                        "actual": [
+                            90,
+                            98
+                        ],
+                        "cdr": 3,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            89,
+                            98
+                        ],
+                        "scheme": "Chothia"
+                    }
+                ]
+            },
+            "deterministic": {
+                "differences": [
+                    {
+                        "actual": [
+                            27,
+                            33
+                        ],
+                        "cdr": 1,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            26,
+                            32
+                        ],
+                        "scheme": "IMGT"
+                    },
+                    {
+                        "actual": [
+                            51,
+                            53
+                        ],
+                        "cdr": 2,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            50,
+                            52
+                        ],
+                        "scheme": "IMGT"
+                    },
+                    {
+                        "actual": [
+                            90,
+                            98
+                        ],
+                        "cdr": 3,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            89,
+                            98
+                        ],
+                        "scheme": "IMGT"
+                    },
+                    {
+                        "actual": [
+                            24,
+                            35
+                        ],
+                        "cdr": 1,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            23,
+                            34
+                        ],
+                        "scheme": "Kabat"
+                    },
+                    {
+                        "actual": [
+                            51,
+                            57
+                        ],
+                        "cdr": 2,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            50,
+                            56
+                        ],
+                        "scheme": "Kabat"
+                    },
+                    {
+                        "actual": [
+                            90,
+                            98
+                        ],
+                        "cdr": 3,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            89,
+                            98
+                        ],
+                        "scheme": "Kabat"
+                    },
+                    {
+                        "actual": [
+                            24,
+                            35
+                        ],
+                        "cdr": 1,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            23,
+                            34
+                        ],
+                        "scheme": "Chothia"
+                    },
+                    {
+                        "actual": [
+                            51,
+                            57
+                        ],
+                        "cdr": 2,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            50,
+                            56
+                        ],
+                        "scheme": "Chothia"
+                    },
+                    {
+                        "actual": [
+                            90,
+                            98
+                        ],
+                        "cdr": 3,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            89,
+                            98
+                        ],
+                        "scheme": "Chothia"
+                    },
+                    {
+                        "actual": null,
+                        "cdr": 1,
+                        "chain": "1VGE_2",
+                        "expected": [
+                            27,
+                            34
+                        ],
+                        "scheme": "IMGT"
+                    },
+                    {
+                        "actual": null,
+                        "cdr": 2,
+                        "chain": "1VGE_2",
+                        "expected": [
+                            52,
+                            59
+                        ],
+                        "scheme": "IMGT"
+                    },
+                    {
+                        "actual": null,
+                        "cdr": 3,
+                        "chain": "1VGE_2",
+                        "expected": [
+                            98,
+                            111
+                        ],
+                        "scheme": "IMGT"
+                    },
+                    {
+                        "actual": null,
+                        "cdr": 1,
+                        "chain": "1VGE_2",
+                        "expected": [
+                            32,
+                            36
+                        ],
+                        "scheme": "Kabat"
+                    },
+                    {
+                        "actual": null,
+                        "cdr": 2,
+                        "chain": "1VGE_2",
+                        "expected": [
+                            51,
+                            67
+                        ],
+                        "scheme": "Kabat"
+                    },
+                    {
+                        "actual": null,
+                        "cdr": 3,
+                        "chain": "1VGE_2",
+                        "expected": [
+                            100,
+                            111
+                        ],
+                        "scheme": "Kabat"
+                    },
+                    {
+                        "actual": null,
+                        "cdr": 1,
+                        "chain": "1VGE_2",
+                        "expected": [
+                            27,
+                            33
+                        ],
+                        "scheme": "Chothia"
+                    },
+                    {
+                        "actual": null,
+                        "cdr": 2,
+                        "chain": "1VGE_2",
+                        "expected": [
+                            53,
+                            58
+                        ],
+                        "scheme": "Chothia"
+                    },
+                    {
+                        "actual": null,
+                        "cdr": 3,
+                        "chain": "1VGE_2",
+                        "expected": [
+                            100,
+                            111
+                        ],
+                        "scheme": "Chothia"
+                    }
+                ],
+                "expected": 72,
+                "matched": 54,
+                "not_checked": 9,
+                "wrong": 9
+            },
+            "model": {
+                "differences": [
+                    {
+                        "actual": [
+                            50,
+                            65
+                        ],
+                        "cdr": 2,
+                        "chain": "5X8L_3",
+                        "expected": [
+                            50,
+                            66
+                        ],
+                        "scheme": "Kabat"
+                    },
+                    {
+                        "actual": [
+                            52,
+                            56
+                        ],
+                        "cdr": 2,
+                        "chain": "5X8L_3",
+                        "expected": [
+                            52,
+                            57
+                        ],
+                        "scheme": "Chothia"
+                    },
+                    {
+                        "actual": [
+                            50,
+                            65
+                        ],
+                        "cdr": 2,
+                        "chain": "5X8M_2",
+                        "expected": [
+                            50,
+                            66
+                        ],
+                        "scheme": "Kabat"
+                    },
+                    {
+                        "actual": [
+                            52,
+                            56
+                        ],
+                        "cdr": 2,
+                        "chain": "5X8M_2",
+                        "expected": [
+                            52,
+                            57
+                        ],
+                        "scheme": "Chothia"
+                    },
+                    {
+                        "actual": [
+                            27,
+                            33
+                        ],
+                        "cdr": 1,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            26,
+                            32
+                        ],
+                        "scheme": "IMGT"
+                    },
+                    {
+                        "actual": [
+                            51,
+                            53
+                        ],
+                        "cdr": 2,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            50,
+                            52
+                        ],
+                        "scheme": "IMGT"
+                    },
+                    {
+                        "actual": [
+                            90,
+                            98
+                        ],
+                        "cdr": 3,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            89,
+                            98
+                        ],
+                        "scheme": "IMGT"
+                    },
+                    {
+                        "actual": [
+                            24,
+                            35
+                        ],
+                        "cdr": 1,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            23,
+                            34
+                        ],
+                        "scheme": "Kabat"
+                    },
+                    {
+                        "actual": [
+                            51,
+                            57
+                        ],
+                        "cdr": 2,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            50,
+                            56
+                        ],
+                        "scheme": "Kabat"
+                    },
+                    {
+                        "actual": [
+                            90,
+                            98
+                        ],
+                        "cdr": 3,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            89,
+                            98
+                        ],
+                        "scheme": "Kabat"
+                    },
+                    {
+                        "actual": [
+                            24,
+                            35
+                        ],
+                        "cdr": 1,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            23,
+                            34
+                        ],
+                        "scheme": "Chothia"
+                    },
+                    {
+                        "actual": [
+                            51,
+                            57
+                        ],
+                        "cdr": 2,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            50,
+                            56
+                        ],
+                        "scheme": "Chothia"
+                    },
+                    {
+                        "actual": [
+                            90,
+                            98
+                        ],
+                        "cdr": 3,
+                        "chain": "5X8M_3",
+                        "expected": [
+                            89,
+                            98
+                        ],
+                        "scheme": "Chothia"
+                    },
+                    {
+                        "actual": [
+                            50,
+                            65
+                        ],
+                        "cdr": 2,
+                        "chain": "3EOA_2",
+                        "expected": [
+                            50,
+                            66
+                        ],
+                        "scheme": "Kabat"
+                    },
+                    {
+                        "actual": [
+                            52,
+                            56
+                        ],
+                        "cdr": 2,
+                        "chain": "3EOA_2",
+                        "expected": [
+                            52,
+                            57
+                        ],
+                        "scheme": "Chothia"
+                    },
+                    {
+                        "actual": [
+                            51,
+                            66
+                        ],
+                        "cdr": 2,
+                        "chain": "1VGE_2",
+                        "expected": [
+                            51,
+                            67
+                        ],
+                        "scheme": "Kabat"
+                    },
+                    {
+                        "actual": [
+                            53,
+                            57
+                        ],
+                        "cdr": 2,
+                        "chain": "1VGE_2",
+                        "expected": [
+                            53,
+                            58
+                        ],
+                        "scheme": "Chothia"
+                    }
+                ],
+                "expected": 72,
+                "matched": 55,
+                "not_checked": 0,
+                "wrong": 17
+            }
+        }
+    },
+    "ruleset": "variable-domain-1"
+}
