@@ -11,7 +11,9 @@ Mechanisms with their own switches (ADR-018):
 
 from __future__ import annotations
 
+import ast
 import asyncio
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
@@ -59,14 +61,76 @@ class TurnResult:
     stop_reason: str | None = None
 
 
-def _repeatable_on_resume(registry: ToolRegistry, name: str, args: dict) -> bool:
-    """Kernel cells (memory may have reset) and pure read tools may safely re-run after resume."""
+def _restores_literals(name: str, args: dict) -> bool:
+    """Only restore simple bindings. An empty output list does not prove a cell is pure."""
+    code = args.get("code")
+    if args.get("output_files") or not isinstance(code, str):
+        return False
+    if name == "r_execute":
+        return all(
+            re.fullmatch(
+                r"[A-Za-z][A-Za-z0-9._]*\s*(?:<-|=)\s*"
+                r"(?:TRUE|FALSE|NULL|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)",
+                line.strip(),
+            )
+            for line in code.splitlines()
+            if line.strip()
+        )
+    try:
+        tree = ast.parse(code)
+    except (ValueError, SyntaxError, RecursionError):
+        return False
+    literals = (
+        ast.Constant,
+        ast.Tuple,
+        ast.List,
+        ast.Dict,
+        ast.Set,
+        ast.Load,
+        ast.UnaryOp,
+        ast.UAdd,
+        ast.USub,
+    )
+    return all(
+        isinstance(stmt, ast.Assign)
+        and all(isinstance(target, ast.Name) for target in stmt.targets)
+        and all(isinstance(node, literals) for node in ast.walk(stmt.value))
+        for stmt in tree.body
+    )
+
+
+def _resume_key(name: str, args: dict) -> tuple[str, dict]:
+    # The same cell can write again even if the model changes its timeout or declarations.
     if name in ("python_execute", "r_execute"):
-        return True
+        return name, {"code": args.get("code")}
+    return name, args
+
+
+def _repeatable_on_resume(registry: ToolRegistry, name: str, args: dict) -> bool:
+    """Only pure reads and limited in-memory setup can repeat after interruption."""
+    if name in ("python_execute", "r_execute"):
+        return _restores_literals(name, args)
     if name == "research_coverage" and args.get("action") == "inspect":
         return True
     spec = registry.get(name) if name in registry else None
     return spec is not None and (spec.permission is PermissionClass.READ_FS or spec.parallel_read)
+
+
+def _resume_refusal(
+    registry: ToolRegistry,
+    call: ToolCallPart,
+    logged_args: dict,
+    previous: dict[str, tuple[str, dict]],
+    receipts: dict[str, str],
+) -> str | None:
+    key = _resume_key(call.name, logged_args)
+    last = next((i for i in reversed(previous) if previous[i] == key), None)
+    if last is None or _repeatable_on_resume(registry, call.name, call.args):
+        return None
+    reason = "This operation already entered execution before the interruption."
+    if receipt := receipts.get(last):
+        return f"{reason} Use its recorded result (event {receipt})."
+    return f"{reason} No successful result is recorded. Verify the outcome before retrying."
 
 
 async def _call(hook, *args) -> None:
@@ -111,10 +175,10 @@ async def run_turn(
                 spec = str(route.spec)
                 if spec not in client.prices:
                     raise ConfigError(f"cost budget requires a price for {spec}")
-                if client.prices[spec] == (0, 0) and all(
+                if (route.provider.kind == "chatgpt" or client.prices[spec] == (0, 0)) and all(
                     limit is None for limit in (max_steps, budget.tokens, budget.seconds)
                 ):
-                    raise ConfigError(f"cost budget for zero-price {spec} requires another limit")
+                    raise ConfigError(f"cost budget for unmetered {spec} requires another limit")
     retries_left = max(0, min(binding_retries, MAX_BINDING_RETRIES))
     retried = 0
     store, sid = ctx.store, ctx.session_id
@@ -130,7 +194,8 @@ async def run_turn(
     calls = 0
     specs: list[str] = []
     step = 0
-    recorded_calls = []
+    recorded_calls: dict[str, tuple[str, dict]] = {}
+    receipts: dict[str, str] = {}
     if prior:
         system += (
             "\nContinue from the recorded tool results. The kernel may have restarted. "
@@ -141,7 +206,11 @@ async def run_turn(
             if e.type in ("literature_started", "subtask_started"):
                 accounting.extend(store.read(e.payload["task_id"]))
             elif e.type == "tool_call_requested":
-                recorded_calls.append((e.payload["tool"], e.payload["args"]))
+                recorded_calls[e.payload["call_id"]] = _resume_key(
+                    e.payload["tool"], e.payload["args"]
+                )
+            elif e.type == "tool_call_finished" and not e.payload["result"].get("is_error"):
+                receipts[e.payload["call_id"]] = e.id
             elif e.type == "model_call_started" and e.payload["role"] == "worker":
                 step += 1
             elif e.type == "user_message" and e.actor is Actor.SYSTEM:
@@ -202,20 +271,16 @@ async def run_turn(
         )
         meter.record(completion)
         specs.append(str(completion.route.spec))
+        logged = recorded_message(completion.message, ctx.workdir)
         said = store.append(
-            ev.AssistantMessage(
-                message=recorded_message(completion.message, ctx.workdir),
-                model_call_id=completion.model_call_id,
-            ),
+            ev.AssistantMessage(message=logged, model_call_id=completion.model_call_id),
             session_id=sid,
             actor=Actor.AGENT,
             causation_id=cause,
         )
         tool_calls = completion.message.tool_calls()
         if not tool_calls:
-            problems = unresolved(
-                completion.message.text(), Evidence.from_events(store.history(sid))
-            )
+            problems = unresolved(logged.text(), Evidence.from_events(store.history(sid)))
             if (
                 problems
                 and retries_left > 0
@@ -232,16 +297,13 @@ async def run_turn(
                     causation_id=said.id,
                 ).id
                 continue
-            return TurnResult(completion.message, said.id, step, calls, False, specs, retried)
+            return TurnResult(logged, said.id, step, calls, False, specs, retried)
         try:
             for call in tool_calls:
                 calls += 1
-                await _call(
-                    hooks.on_tool_call,
-                    call.model_copy(
-                        update={"args": recorded_args(call.name, call.args, ctx.workdir)}
-                    ),
-                )
+                logged_args = recorded_args(call.name, call.args, ctx.workdir)
+                refusal = _resume_refusal(registry, call, logged_args, recorded_calls, receipts)
+                await _call(hooks.on_tool_call, call.model_copy(update={"args": logged_args}))
                 result = await invoke_by_name(
                     registry,
                     call.name,
@@ -249,13 +311,7 @@ async def run_turn(
                     ctx,
                     call_id=call.call_id,
                     causation_id=said.id,
-                    skip_reason=(
-                        "This operation already entered execution before the interruption; use its recorded result."
-                        if not _repeatable_on_resume(registry, call.name, call.args)
-                        and (call.name, recorded_args(call.name, call.args, ctx.workdir))
-                        in recorded_calls
-                        else meter.stop_reason()
-                    ),
+                    skip_reason=refusal or meter.stop_reason(),
                 )
                 await _call(hooks.on_tool_result, call, result)
         except asyncio.CancelledError:
@@ -303,7 +359,7 @@ async def run_turn(
         causation_id=cause,
         on_delta=hooks.on_model_delta,
     )
-    answer = completion.message
+    answer = recorded_message(completion.message, ctx.workdir)
     if answer.tool_calls():
         # No tool calls may escape the final pass without a matching result in the log.
         answer = answer.model_copy(

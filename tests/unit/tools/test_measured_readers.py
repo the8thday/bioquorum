@@ -151,3 +151,37 @@ def test_percent_formatted_excel_cells_do_not_become_unscaled_measurements(tmp_p
             '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cellXfs><xf numFmtId="0"/><xf numFmtId="10"/></cellXfs></styleSheet>',
         )
     assert read_table(path, ".xlsx", "Assay") == [(1, [None])]
+
+
+@pytest.mark.parametrize(
+    "source,quote,number",
+    [
+        ("Reading 1 234 nM in buffer", "234 nM in buffer", 234),
+        ("Reading 1\u202f234.56 nM in buffer", "234.56 nM in buffer", 234.56),
+        ("Reading 1 234 nM in buffer", "Reading 1 234 nM in buffer", 234),
+        ("Reading 1, 234 nM in buffer", "234 nM in buffer", 234),
+        ("Reading 1.2 x 10^-3 nM in buffer", "-3 nM in buffer", -3),
+        ("Reading 2 nM / mg", "Reading 2 nM", 2),
+        ("Reading 2 nM per mg", "Reading 2 nM", 2),
+        ("Reading 2 nM · s", "Reading 2 nM", 2),
+        ("Reading 2 nM mg⁻¹", "Reading 2 nM", 2),
+        ("Reading 3 nM or less", "Reading 3 nM", 3),
+        ("Reading 3 nM (or less)", "Reading 3 nM", 3),
+        ("Reading 3 nM, or less", "Reading 3 nM", 3),
+        ("Reading 3 nM ± 0.1 nM in buffer", "0.1 nM in buffer", 0.1),
+        ("Reading 3 nM or greater", "Reading 3 nM", 3),
+        ("Reading 3 nM and above", "Reading 3 nM", 3),
+        ("Reading 3 nM or less", "Reading 3 nM or less", 3),
+        ("Reading no more than 3 nM in buffer", "3 nM in buffer", 3),
+        ("Reading 3 nM ± 0.1 nM", "Reading 3 nM", 3),
+        ("Reading 3 nM or less. Reading 3 nM in buffer", "Reading 3 nM", 3),
+    ],
+)
+def test_page_context_rejects_incomplete_or_ambiguous_scalar(source, quote, number):
+    assert verify_excerpt([source], 1, quote, number, "nM")
+
+
+@pytest.mark.parametrize("unit", ["nM", "nM / mg", "mg/mL", "nM · s", "nM per mg"])
+def test_exact_compound_quantities_still_pass(unit):
+    quote = f"Clone A7 reports 3 {unit} in buffer."
+    assert verify_excerpt([quote], 1, quote, 3, unit) is None

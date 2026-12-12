@@ -49,7 +49,7 @@ from bioquorum.core.measured import (
     ToleranceNumber,
 )
 from bioquorum.core.messages import Message, OpaqueBytes, ToolResultPart
-from bioquorum.core.refs import ClaimRef, DataRef, NamedValue, Sha256
+from bioquorum.core.refs import ClaimRef, DataRef, NamedValue, Sha256, VerifiedReduction
 from bioquorum.core.selections import ArtifactSelection
 from bioquorum.core.status import StatusTrigger, VerificationStatus
 from bioquorum.core.verification import (
@@ -441,10 +441,23 @@ class MeasuredReportImported(LedgerEdit):
 
 
 @register
-class MeasuredAttributionReviewed(LedgerEdit):
+class MeasuredAttributionReviewedV1(LedgerEdit):
     event_type: ClassVar[str] = "measured_attribution_reviewed"
     import_id: Label
     decisions: list[AttributionDecision] = Field(min_length=1, max_length=2000)
+
+
+@register
+class MeasuredAttributionReviewed(MeasuredAttributionReviewedV1):
+    """Property-only corrections leave the original identity intact."""
+
+    schema_version: ClassVar[int] = 2
+
+
+@upgrader("measured_attribution_reviewed", 1)
+def _legacy_attribution(payload: dict[str, Any]) -> dict[str, Any]:
+    # Only the projection semantics changed. Keep the original envelope version on replay.
+    return payload
 
 
 @register
@@ -652,11 +665,27 @@ class TurnResumed(EventPayload):
 
 
 @register
-class TurnFinished(EventPayload):
+class TurnFinishedV1(EventPayload):
     event_type: ClassVar[str] = "turn_finished"
     turn_id: str
     outcome: Literal["completed", "failed", "interrupted", "declined"]
     error: str = ""
+
+
+TurnErrorCode = Literal["policy_denied", "research_failed"]
+
+
+@register
+class TurnFinished(TurnFinishedV1):
+    """Record the failure category separately from the redacted display message."""
+
+    schema_version: ClassVar[int] = 2
+    error_code: TurnErrorCode | None = None
+
+
+@upgrader("turn_finished", 1)
+def _turn_without_error_code(payload: dict[str, Any]) -> dict[str, Any]:
+    return {**payload, "error_code": None}
 
 
 @register
@@ -916,7 +945,7 @@ class LineageObserved(EventPayload):
 
 
 @register
-class RunFinished(EventPayload):
+class RunFinishedV1(EventPayload):
     event_type: ClassVar[str] = "run_finished"
     run_id: str
     outputs: list[DataRef] = Field(default_factory=list)
@@ -925,6 +954,17 @@ class RunFinished(EventPayload):
     values: list[NamedValue] = Field(
         default_factory=list, description="Declared with bq.value() (ADR-014)"
     )
+
+
+@register
+class RunFinished(RunFinishedV1):
+    schema_version: ClassVar[int] = 2
+    reduction: VerifiedReduction | None = None
+
+
+@upgrader("run_finished", 1)
+def _legacy_reduction(payload: dict[str, Any]) -> dict[str, Any]:
+    return {**payload, "reduction": None}
 
 
 @register
@@ -971,7 +1011,7 @@ class MaterialChange(EventPayload):
 
 
 @register
-class InstitutionalRevisionImported(MaterialChange):
+class InstitutionalRevisionImportedV1(MaterialChange):
     event_type: ClassVar[str] = "institutional_revision_imported"
     classification: Classification
     metadata: SourceMetadata
@@ -995,6 +1035,11 @@ class InstitutionalRevisionImported(MaterialChange):
 
 
 @register
+class InstitutionalRevisionImported(InstitutionalRevisionImportedV1):
+    schema_version: ClassVar[int] = 2
+
+
+@register
 class MaterialRegistered(MaterialChange):
     event_type: ClassVar[str] = "material_registered"
     upload_event_id: str
@@ -1003,7 +1048,7 @@ class MaterialRegistered(MaterialChange):
 
 
 @register
-class MaterialSuperseded(MaterialChange):
+class MaterialSupersededV1(MaterialChange):
     event_type: ClassVar[str] = "material_superseded"
     prior_version_id: str
     upload_event_id: str
@@ -1012,10 +1057,28 @@ class MaterialSuperseded(MaterialChange):
 
 
 @register
-class MaterialWithdrawn(MaterialChange):
+class MaterialSuperseded(MaterialSupersededV1):
+    schema_version: ClassVar[int] = 2
+
+
+@register
+class MaterialWithdrawnV1(MaterialChange):
     event_type: ClassVar[str] = "material_withdrawn"
     version_id: str
     reason: str = Field(min_length=1, max_length=1200)
+
+
+@register
+class MaterialWithdrawn(MaterialWithdrawnV1):
+    schema_version: ClassVar[int] = 2
+
+
+@upgrader("institutional_revision_imported", 1)
+@upgrader("material_superseded", 1)
+@upgrader("material_withdrawn", 1)
+def _legacy_material_revision(payload: dict[str, Any]) -> dict[str, Any]:
+    # V2 also invalidates ledgers without imports. Archived V1 events keep their original effect.
+    return payload
 
 
 class MaterialReview(EventPayload):

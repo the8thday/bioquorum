@@ -16,6 +16,10 @@ from bioquorum.policy.classification import PolicyViolation
 from bioquorum.storage.events import EventStore
 
 
+class WorkerDeniedError(ValueError):
+    """A configured worker was explicitly selected but is not eligible for this project."""
+
+
 @dataclass(frozen=True)
 class Route:
     role: ModelRole
@@ -75,7 +79,9 @@ class Router:
                     actor=Actor.SYSTEM,
                     session_id=session_id,
                 )
-            raise ValueError(f"Worker model is not permitted for {classification.value} data")
+            raise WorkerDeniedError(
+                f"Worker model is not permitted for {classification.value} data"
+            )
         return replace(self, worker=spec)
 
     def allowed(self, spec: ModelSpec, classification: Classification) -> bool:

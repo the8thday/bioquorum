@@ -47,4 +47,6 @@ async with open_project("path/to/project") as project:
 
 原先通过 `workspace.load` 和 `ResearchControls` 打开项目的脚本可改用上面的上下文管理器。原先自行遍历事件取数的代码可使用 `values`；文件选择用具体版本的 `file_id`。涉及真实研究的提交会使用项目的模型和工具，沿用其权限、分级和费用设置。
 
-需要重试的脚本应在提交前调用 `new_request_id()`，把标识、会话 ID 和原始参数一起保存。重启后原样传给 `submit` 就能找回同一轮；相同标识对应不同问题或附件时返回 `conflict`。已中断的轮次可显式调用 `resume`。接口变更及弃用周期见 [ADR-061](adr/061-python-sdk.md)。
+需要重试的脚本应在提交前调用 `new_request_id()`，把标识、会话 ID 和原始参数一起保存。重启后原样传给 `submit` 就能找回同一轮；相同标识对应不同问题或附件时返回 `conflict`。使用显式 `request_id` 时，若问题需要有损脱敏（包括 URL 片段），首次提交返回 `invalid_request`。可将公开的片段名称改写为正文，或省略该标识。旧标识遇到无法无损比较的输入时返回 `conflict`，避免把不同问题认作同一次重试。
+
+已中断的轮次可显式调用 `resume`。恢复时若模型再次提出已执行的相同写入，日志会提示查阅原回执。当前 worker 被撤权时 SDK 返回 `policy_denied`。接口变更及弃用周期见 [ADR-061](adr/061-python-sdk.md)。

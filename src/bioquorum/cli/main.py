@@ -177,7 +177,9 @@ def program_list(project: ProjectDir = Path(".")) -> None:
     """List all research programs in the selected project."""
     typer.echo(
         json.dumps(
-            programs.list_programs(ResearchControls(load_project(project))), ensure_ascii=False, indent=2
+            programs.list_programs(ResearchControls(load_project(project))),
+            ensure_ascii=False,
+            indent=2,
         )
     )
 

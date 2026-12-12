@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import IO, Any
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
-from bioquorum.core.messages import Message, TextPart, ToolCallPart
+from bioquorum.core.messages import Message, TextPart, ThinkingPart, ToolCallPart
 
 _KNOWN: set[str] = set()
 _PATTERNS = [
@@ -112,11 +112,24 @@ def recorded_args(tool: str, args: dict[str, Any], root: Path | None = None) -> 
 
 
 def recorded_message(message: Message, root: Path | None = None) -> Message:
+    # Providers can split a credential across text parts. Preserve the original part
+    # layout for clean responses, including opaque provider reasoning replay data.
+    source = message.parts
+    if sum(isinstance(p, TextPart) for p in source) > 1:
+        text = message.text()
+        clean = redact(text)
+        if text != clean:
+            first = next(i for i, p in enumerate(source) if isinstance(p, TextPart))
+            source = [
+                *source[:first],
+                TextPart(text=clean),
+                *(p for p in source[first + 1 :] if not isinstance(p, TextPart)),
+            ]
     parts = []
-    for part in message.parts:
+    for part in source:
         if isinstance(part, ToolCallPart):
             part = part.model_copy(update={"args": recorded_args(part.name, part.args, root)})
-        elif isinstance(part, TextPart):
+        elif isinstance(part, TextPart | ThinkingPart) and part.text:
             part = part.model_copy(update={"text": redact(part.text)})
         parts.append(part)
     return message.model_copy(update={"parts": parts})

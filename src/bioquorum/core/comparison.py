@@ -71,6 +71,61 @@ class ComparisonSpec(_Frozen):
         return value > self.threshold if self.direction == "above" else value < self.threshold
 
 
+def _binds(node: ast.AST, name: str) -> bool:
+    """Include bindings represented as strings rather than Store names in the AST."""
+    if isinstance(node, ast.Name):
+        return node.id == name and isinstance(node.ctx, (ast.Store, ast.Del))
+    if isinstance(node, ast.alias):
+        return (node.asname or node.name.split(".")[0]) in (name, "*")
+    if isinstance(node, ast.arg):
+        return node.arg == name
+    if isinstance(node, ast.MatchMapping):
+        return node.rest == name
+    return (
+        isinstance(
+            node,
+            (
+                ast.FunctionDef,
+                ast.AsyncFunctionDef,
+                ast.ClassDef,
+                ast.MatchAs,
+                ast.MatchStar,
+                ast.ExceptHandler,
+            ),
+        )
+        and node.name == name
+    )
+
+
+def _check_r_bindings(code: str, parameter: str) -> None:
+    """Conservatively reject further writes outside the numeric settings block."""
+    # Keep quoted strings whole, since they can be targets of assign(). Ignore
+    # operators in their text and in comments. The named setting has been removed.
+    tokens = [
+        token
+        for token in re.findall(
+            r"""#[^\n]*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`|[\w.]+|<<-|<-|->>|->|==|\S""",
+            code,
+        )
+        if not token.startswith("#")
+    ]
+    for i, token in enumerate(tokens):
+        if token.strip("\"'`") != parameter:
+            continue
+        previous = tokens[i - 1] if i else None
+        following = tokens[i + 1] if i + 1 < len(tokens) else None
+        if (
+            following in ("<-", "<<-", "=")
+            or previous in ("->", "->>")
+            or (
+                i >= 2
+                and previous == "("
+                and tokens[i - 2] in ("assign", "for", "rm", "remove", "function")
+            )
+        ):
+            raise ValueError("The R parameter must have only one unambiguous binding")
+
+
 def variant_code(code: str, language: str, variant: ComparisonVariant) -> str:
     """Edit one numeric literal, never executing code while preparing a comparison."""
     if language not in ("python", "r"):
@@ -91,13 +146,7 @@ def variant_code(code: str, language: str, variant: ComparisonVariant) -> str:
         except SyntaxError:
             raise ValueError("The original Python cell could not be parsed") from None
         number_line = code.count("\n", 0, match.start()) + 1
-        assignments = [
-            node
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Name)
-            and isinstance(node.ctx, ast.Store)
-            and node.id == variant.parameter
-        ]
+        assignments = [node for node in ast.walk(tree) if _binds(node, variant.parameter)]
         if len(assignments) != 1 or not any(
             isinstance(node, ast.Assign)
             and node.lineno == number_line
@@ -112,6 +161,7 @@ def variant_code(code: str, language: str, variant: ComparisonVariant) -> str:
         preceding = rf"(?:[A-Za-z][\w.]*\s*(?:<-|=)\s*{_LITERAL}\s*)?(?:#.*)?"
         if any(not re.fullmatch(preceding, line.strip()) for line in prefix):
             raise ValueError("R parameters must be declared in the initial numeric settings block")
+        _check_r_bindings(code[: match.start()] + code[match.end() :], variant.parameter)
     literal = match["number"]
     original = float(literal) if re.search(r"[.eE]", literal) else int(literal)
     if original != variant.baseline:
@@ -143,15 +193,7 @@ def _replace_call_literal(code: str, variant: ComparisonVariant) -> str:
         and stmt.value.func in references
     ]
     indirect_binding = any(
-        (
-            isinstance(node, ast.alias)
-            and (node.asname or node.name.split(".")[0]) in (function, "*")
-        )
-        or (
-            isinstance(node, (ast.MatchAs, ast.MatchStar, ast.ExceptHandler))
-            and node.name == function
-        )
-        for node in ast.walk(tree)
+        node not in definitions and _binds(node, function) for node in ast.walk(tree)
     )
     if len(definitions) != 1 or len(references) != 1 or len(calls) != 1 or indirect_binding:
         raise ValueError("The parameter requires one directly called, unambiguous local function")
@@ -172,6 +214,8 @@ def _replace_call_literal(code: str, variant: ComparisonVariant) -> str:
         candidates.append(call.args[index])
     if len(candidates) != 1:
         raise ValueError("The call must explicitly supply the named parameter once")
+    if any(_binds(node, parameter) for stmt in definition.body for node in ast.walk(stmt)):
+        raise ValueError("The function rebinds the selected parameter")
     node = candidates[0]
     literal = ast.get_source_segment(code, node) or ""
     if not re.fullmatch(_LITERAL, literal) or ast.literal_eval(literal) != variant.baseline:

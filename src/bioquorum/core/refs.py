@@ -77,6 +77,18 @@ class NamedValue(_Frozen):
         return v
 
 
+class VerifiedReduction(_Frozen):
+    """A tool-side recomputation of one named output from a single frozen input."""
+
+    input_path: str
+    input_hash: Sha256
+    code_hash: Sha256
+    operation: Literal["mean", "median", "sum", "min", "max"]
+    column: str
+    rows: int = Field(gt=0)
+    output: NamedValue
+
+
 class ValueRef(_Frozen):
     """A claim's ``{{name}}`` binding, resolved to the run that declared the value."""
 

@@ -287,3 +287,106 @@ async def test_model_quoted_measurement_stays_on_named_historical_id_after_split
     (point,) = candidates.detail(controls, old)["measurements"]
     assert point["candidate_id"] == old and point["attribution_status"] == "pending"
     assert not candidates.detail(controls, other)["measurements"]
+
+
+@pytest.mark.skipif(
+    not (sys.platform == "darwin" or which("pdftotext")), reason="needs local PDF reader"
+)
+async def test_pdf_import_rejects_three_clipped_quantities_and_records_valid_one(tmp_path):
+    controls, cid, pid, sid = await setup(tmp_path)
+    pages = ["Reading 1 234 nM", "Reading 2 nM / mg", "Reading 3 nM or less", "Reading 4 nM"]
+    vid = await register(controls, pid, sid, "report.pdf", text_pdf(pages))
+    args = dict(
+        material_version_id=vid,
+        prior_revision=candidates.snapshot(controls)["revision"],
+        rows=[
+            dict(
+                candidate_id=cid,
+                property_name="KD",
+                method="SPR",
+                unit="nM",
+                page=i,
+                quote=quote,
+                value=value,
+            )
+            for i, (quote, value) in enumerate(
+                [(pages[0], 234), ("Reading 2 nM", 2), ("Reading 3 nM", 3), (pages[3], 4)],
+                start=1,
+            )
+        ],
+    )
+    receipt = json.loads(await invoke_project(controls, VERIFY_PDF, args))
+    assert receipt["accepted"] == 1
+    assert [r["row"] for r in receipt["rejected"]] == ["1", "2", "3"]
+    (row,) = candidates.snapshot(controls)["measurements"]
+    assert row["page"] == 4 and row["value"] == 4
+
+
+async def test_excel_formatted_identifiers_are_not_silently_matched_to_numeric_alias(tmp_path):
+    from zipfile import ZipFile
+
+    from tests.unit.tools.test_measured_readers import xlsx
+
+    controls, cid, pid, sid = await setup(tmp_path)
+    view = candidates.apply(
+        controls,
+        dict(
+            op="add_alias",
+            candidate_id=cid,
+            name="007",
+            source="Screen",
+            prior_revision=candidates.snapshot(controls)["revision"],
+        ),
+    )
+    view = candidates.apply(
+        controls,
+        dict(op="register_candidate", name="7", source="Screen", prior_revision=view["revision"]),
+    )
+    other = view["candidates"][-1]["id"]
+    path = tmp_path / "assay.xlsx"
+    xlsx(
+        path,
+        "Assays",
+        '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>KD</t></is></c></row>'
+        '<row r="2"><c r="A2" s="1"><v>7</v></c><c r="B2"><v>2</v></c></row>'
+        '<row r="3"><c r="A3" t="inlineStr"><is><t>007</t></is></c><c r="B3" s="1"><v>3</v></c></row>'
+        '<row r="4"><c r="A4" t="inlineStr"><is><t>7</t></is></c><c r="B4"><v>4</v></c></row>'
+        '<row r="5"><c r="A5" s="2"><v>7</v></c><c r="B5"><v>5</v></c></row>'
+        '<row r="6" s="1" customFormat="1"><c r="A6"><v>7</v></c><c r="B6"><v>6</v></c></row>'
+        '<row r="7"><c r="A7"><v>7</v></c><c r="B7"><v>7</v></c></row>',
+    )
+    with ZipFile(path, "a") as z:
+        z.writestr(
+            "xl/styles.xml",
+            '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<numFmts><numFmt numFmtId="164" formatCode="000"/></numFmts>'
+            '<cellXfs><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="2"/></cellXfs></styleSheet>',
+        )
+    vid = await register(controls, pid, sid, "results.xlsx", path.read_bytes())
+    mid = new_id()
+    controls.store.append(
+        ev.MeasuredMappingConfirmed(
+            project_id=controls.ws.project_id,
+            prior_revision=view["revision"],
+            mapping_id=mid,
+            template="Assay",
+            version=1,
+            sheet="Assays",
+            columns={"candidate": "Sample", "value": "KD"},
+            defaults={"property": "KD", "method": "SPR", "unit": "nM"},
+        ),
+        session_id=None,
+        actor=Actor.USER,
+    )
+    args = dict(
+        material_version_id=vid,
+        mapping_version_id=mid,
+        prior_revision=candidates.snapshot(controls)["revision"],
+    )
+    receipt = json.loads(await invoke_project(controls, IMPORT_TABLE, args))
+    assert receipt["accepted"] == 3
+    assert [item["row"] for item in receipt["rejected"]] == ["Assays!B2", "Assays!B5", "Assays!B6"]
+    assert all("text" in item["reason"] for item in receipt["rejected"])
+    assert [
+        (m["candidate_id"], m["value"]) for m in candidates.snapshot(controls)["measurements"]
+    ] == [(cid, 3), (other, 4), (other, 7)]

@@ -4,6 +4,7 @@ import pytest
 
 from bioquorum.application.comparisons import comparison_record
 from bioquorum.core import events as ev
+from bioquorum.core.comparison import ComparisonSpec
 from bioquorum.core.enums import Actor, ClaimKind, PermissionClass
 from bioquorum.core.hashing import code_hash
 from bioquorum.core.refs import NamedValue, ValueRef
@@ -227,3 +228,53 @@ async def test_missing_original_units_can_be_annotated_without_changing_evidence
     rows = comparison_record(store, "S", cid)["rows"]
     assert rows[0]["status"] == "baseline" and rows[0]["unit"] is None
     assert rows[1]["status"] == "unavailable" and "unit" in rows[1]["reason"]
+
+
+@pytest.mark.anyio
+async def test_equal_metric_without_discriminator_is_uninformative(prepared):
+    spec = ComparisonSpec.model_validate(SPEC).model_dump(mode="json")
+    spec["variants"][0].pop("discriminator")
+    cid = (await invoke(plan_comparison_spec(), spec, prepared)).text()
+    arm(prepared.store, cid, 0, CODE, 1, "group-a")
+    arm(prepared.store, cid, 1, CODE.replace("cut = 1", "cut = 2"), 1, "group-a")
+    rec = comparison_record(prepared.store, "S", cid)
+    assert rec["rows"][1]["status"] == "uninformative"
+    assert rec["summary"]["stable"] == 0
+    assert rec["summary"]["planned_variants"] == 1
+
+
+@pytest.mark.anyio
+async def test_legacy_rebound_plan_remains_readable_without_evidence_of_stability(prepared):
+    from bioquorum.storage.rebuild import rebuild
+
+    code = "cut = 1\nfrom math import pi as cut\nbq.value('metric', cut)"
+    store = prepared.store
+    run(store, "S", "old", code, 1, "group-a")
+    source = store.read("S", types=["run_started"])[-1].parsed()
+    assert isinstance(source, ev.RunStarted)
+    store.append(
+        ev.ClaimExtracted(
+            claim_id="old-claim",
+            source_event_id="old-answer",
+            text="Metric {{metric}}.",
+            kind=ClaimKind.NUMERIC,
+            refs=[ValueRef(run_id="old", name="metric")],
+        ),
+        session_id="S",
+        actor=Actor.SYSTEM,
+    )
+    spec = ComparisonSpec.model_validate(dict(SPEC, run_id="old", claim_id="old-claim"))
+    assert (await invoke(plan_comparison_spec(), spec.model_dump(mode="json"), prepared)).is_error
+    store.append(
+        ev.ComparisonPlanned(comparison_id="old-plan", spec=spec, source=source),
+        actor=Actor.USER,
+        session_id="S",
+    )
+    arm(store, "old-plan", 0, code, 1, "group-a")
+    arm(store, "old-plan", 1, code.replace("cut = 1", "cut = 2"), 1, "group-b")
+    rec = comparison_record(store, "S", "old-plan")
+    assert rec["rows"][1]["status"] == "uninformative"
+    assert rec["rows"][1]["run_id"] == "run1"
+    assert rec["summary"]["planned_variants"] == 1
+    rebuild(store.db)
+    assert comparison_record(store, "S", "old-plan") == rec

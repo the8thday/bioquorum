@@ -469,3 +469,97 @@ async def test_sdk_reports_policy_denied_when_transport_retry_loses_disclosure(
     violations = [e for e in store.read(sid, types=["error"]) if e.payload["policy_violation"]]
     [started] = store.read(sid, types=["model_call_started"])
     assert len(violations) == 1 and violations[0].causation_id == started.id
+
+
+async def test_retry_never_equates_questions_after_lossy_redaction(tmp_path, monkeypatch):
+    ws = workspace.init_project(tmp_path)
+
+    async def held(*args, **kwargs):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(research, "execute", held)
+    question = "Summarize https://example.org/report"
+    key = new_request_id()
+    async with open_project(tmp_path) as p:
+        sid = p.new_session("Receipts")
+        with pytest.raises(SDKError, match="request_id") as invalid:
+            p.submit(sid, question + "#compound-A", request_id=key)
+        assert invalid.value.code == "invalid_request"
+        turn = p.submit(sid, question, request_id=key)
+        assert p.submit(sid, question, request_id=key).id == turn.id
+        for changed, attachments in (
+            (question + "#compound-B", ()),
+            (question + "?token=private", ()),
+            (question, ("other-file",)),
+        ):
+            with pytest.raises(SDKError) as conflict:
+                p.submit(sid, changed, request_id=key, attachments=attachments)
+            assert conflict.value.code == "conflict"
+        await p.cancel(sid, turn.id)
+        plain = p.submit(sid, question + "#compound-C")
+        await p.cancel(sid, plain.id)
+    logged = EventStore(ws.database()).read(sid, types=["turn_requested"])
+    assert len(logged) == 2
+    assert "compound" not in repr(logged) and "token=private" not in repr(logged)
+
+
+@pytest.mark.parametrize("worker", ["openai:fixture", None])
+async def test_resuming_after_worker_consent_revocation_reports_policy_denied(
+    tmp_path, monkeypatch, worker
+):
+    from bioquorum.application.controls import ResearchControls
+    from bioquorum.application.model_consent import disclosure_status, set_disclosure
+    from bioquorum.core.enums import Classification
+    from bioquorum.models.client import ModelClient
+
+    workspace.init_project(
+        tmp_path, classification=Classification.CONFIDENTIAL, use_recommended=False
+    )
+    (tmp_path / "bioquorum.toml").write_text(
+        '[providers.openai]\nallowed_classifications = ["confidential"]\n'
+        '[roles]\nworker = "openai:fixture"\nreviewer = "openai:fixture"\n'
+    )
+    ws = workspace.load(tmp_path)
+    controls = ResearchControls(ws)
+    store = controls.store
+
+    async def no_transport(*args, **kwargs):
+        pytest.fail("Revoked models must never receive a request")
+
+    monkeypatch.setattr(ModelClient, "_call", no_transport)
+
+    def consent(grant):
+        notice = disclosure_status(ws, store, "openai")
+        set_disclosure(
+            ws,
+            store,
+            "openai",
+            grant=grant,
+            endpoint_host=notice["endpoint_host"],
+            classification=ws.classification,
+            prior_revision=notice["revision"],
+        )
+
+    consent(True)
+    sid = controls.new_session("Resume")
+    turn = controls.submit(sid, "Review", worker_model=worker)
+    await controls.close()
+    consent(False)
+    async with open_project(tmp_path) as p:
+        assert p.turn(sid, turn.id).status == "interrupted"
+        p.resume(sid, turn.id)
+        failed = await p.wait(sid, turn.id, timeout=4)
+        assert failed.status == "failed" and failed.error == "policy_denied"
+    async with open_project(tmp_path) as reopened:
+        assert reopened.turn(sid, turn.id).error == "policy_denied"
+    failure = store.read(sid, types=["turn_finished"])[-1]
+    assert failure.payload["error_code"] == "policy_denied"
+    assert not store.read(sid, types=["model_call_started"])
+    assert any(e.payload.get("policy_violation") for e in store.read(sid, types=["error"]))
+
+
+def test_turn_failure_code_upgrades_without_rewriting_old_payload():
+    old = {"turn_id": "legacy", "outcome": "failed", "error": "Legacy failure"}
+    upgraded = ev.upgrade_payload("turn_finished", 1, old)
+    assert upgraded["error_code"] is None
+    assert "error_code" not in old

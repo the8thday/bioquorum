@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from bioquorum.application import materials
+from bioquorum.application import institutional_sources, materials
 from bioquorum.application.controls import ResearchControls
 from bioquorum.application.project_tools import invoke_project
 from bioquorum.core import events as ev
@@ -32,14 +32,12 @@ async def import_record(
     *,
     expected_source_instance: str | None = None,
 ) -> dict:
-    from bioquorum.application.institutional_sources import read_snapshot
-
     if controls.demo:
         raise ValueError("Open a research project to import source materials")
     controls.ensure_idle()
     if projected.show(controls.store.db, controls.ws.project_id, program_id)["status"] != "active":
         raise ValueError("An active research line is required to import a source revision")
-    snapshot = await read_snapshot(
+    snapshot = await institutional_sources.read_snapshot(
         controls,
         source_id,
         source_project_id,
@@ -79,6 +77,7 @@ async def _retain(controls: ResearchControls, program_id: str, snapshot: SourceS
     async def retain(args: _Import, ctx: ToolContext[None]) -> ToolResult:
         if not ctx.project_id or ctx.actor is not Actor.USER:
             raise ValueError("Only a researcher can import source materials")
+        institutional_sources.require_retention(controls, meta)
         rows = stored.source_versions(ctx.store.db, ctx.project_id, args.program_id, meta)
         if existing := _known(rows, meta, digest):
             return ToolResult.text(existing)

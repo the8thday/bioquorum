@@ -33,6 +33,7 @@ from bioquorum.runtime.kernel import EndStatus, ExecutionEnd, KernelError, Kerne
 from bioquorum.runtime.lineage import LINEAGE_MIME
 from bioquorum.runtime.values import VALUE_MIME, parse_value
 from bioquorum.tools.context import ToolContext
+from bioquorum.tools.recalculation import verify_reduction
 
 EVENT_TEXT_LIMIT = 20_000  # per run_output event; the full stdout goes to the CAS
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -315,6 +316,11 @@ async def execute_run(
             stdout_ref=stdout_ref,
             run_key=key,
             values=record.values,
+            reduction=(
+                None
+                if getattr(kernel, "synthetic", False)
+                else verify_reduction(cas, language, code, inputs, input_paths, record.values)
+            ),
         )
     elif end.status is EndStatus.CANCELLED:
         end_payload = ev.RunCancelled(run_id=run_id)

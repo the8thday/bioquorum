@@ -7,6 +7,7 @@ from bioquorum.core.enums import Actor, ModelRole
 from bioquorum.core.messages import Message, ThinkingPart, fence_untrusted
 from bioquorum.models.client import ModelClient, ModelUnavailableError
 from bioquorum.policy.classification import PolicyViolation
+from bioquorum.policy.secrets import redact
 from bioquorum.tools.context import ToolContext
 
 _INSTRUCTIONS = (
@@ -109,7 +110,7 @@ async def compact_history(
             raise
         return cut
     meter.record(reply)
-    summary = reply.message.text().strip()
+    summary = redact(reply.message.text().strip())
     if summary and not reply.message.tool_calls() and len(summary.encode()) < len(text.encode()):
         ctx.store.append(
             ev.ContextCompacted(

@@ -13,10 +13,13 @@ from bioquorum.storage.measured import describe_evidence
 def _invalidate_ledger_revision(
     conn: Connection, event: ev.Event, project_id: str, old_version: str
 ) -> None:
-    # Before the first measured import, legacy candidate revision history must replay unchanged.
+    # V1 did not advance the ledger before the first import. Later events depend on that head.
     t = db.candidate_records
     scope = t.c.project_id == project_id
-    if conn.scalar(select(t.c.id).where(scope, t.c.kind == "imports").limit(1)) is None:
+    if (
+        event.schema_version == 1
+        and conn.scalar(select(t.c.id).where(scope, t.c.kind == "imports").limit(1)) is None
+    ):
         return
     groups: dict[str, list[dict]] = {
         "measurements": [],

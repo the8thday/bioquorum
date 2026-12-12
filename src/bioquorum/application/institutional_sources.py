@@ -23,7 +23,7 @@ from bioquorum.connectors.institution import (
     gateway_reader,
 )
 from bioquorum.core.enums import Actor, PermissionClass, PermissionScope
-from bioquorum.core.institution import SourceSnapshot
+from bioquorum.core.institution import SourceMetadata, SourceSnapshot
 from bioquorum.policy.classification import allows
 from bioquorum.policy.permissions import PermissionRequest
 from bioquorum.policy.secrets import SecretError, require_recordable, resolve_secret
@@ -144,6 +144,32 @@ def _policy(ws: workspace.Workspace, alias: str):
     return policy
 
 
+def _permitted(ws: workspace.Workspace, alias: str, config: SourceConfig) -> bool:
+    request = PermissionRequest(
+        PermissionClass.CONNECTOR, f"institution:{alias}", project_id=ws.project_id
+    )
+    return (
+        _policy(ws, alias).lookup(request) is not None
+        and allows(config.classification, ws.classification)
+        and allows(ws.classification, config.clearance)
+    )
+
+
+def require_retention(controls: ResearchControls, source: SourceMetadata) -> None:
+    """Recheck the specific destination and record at the local write boundary."""
+    current = _current_workspace(controls)
+    config = _configs(current).get(source.source_id)
+    if (
+        config is None
+        or source.source_instance != config.instance
+        or source.source_kind != config.kind
+        or source.source_project_id not in config.projects
+        or not allows(source.classification, config.classification)
+        or not _permitted(current, source.source_id, config)
+    ):
+        raise ValueError("Access denied: refresh the institution selection and its clearance")
+
+
 async def _read(
     controls: ResearchControls, alias: str, query: Query, expected_source_instance: str | None
 ) -> tuple[ReadResult, list[SourceSnapshot]]:
@@ -186,17 +212,17 @@ async def _read(
     snapshots: list[SourceSnapshot] = []
     async with _reader(config, ws.outbound_proxy()) as read:
 
-        async def checked_page(params: dict[str, str]) -> dict:
-            # Pagination and detail retrieval are separate disclosures, each with a fresh scope.
+        def check_scope() -> None:
             current = _current_workspace(controls)
-            if (
-                _configs(current).get(alias) != config
-                or _policy(current, alias).lookup(request) is None
-                or not allows(config.classification, current.classification)
-                or not allows(current.classification, config.clearance)
-            ):
+            if _configs(current).get(alias) != config or not _permitted(current, alias, config):
                 raise AccessDeniedError
-            return await read(params)
+
+        async def checked_page(params: dict[str, str]) -> dict:
+            # Revocation while awaiting the last page must also discard its response.
+            check_scope()
+            page = await read(params)
+            check_scope()
+            return page
 
         registry = institutional_registry(alias, config, checked_page, reports, snapshots)
         tool = registry.get(

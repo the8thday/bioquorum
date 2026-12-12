@@ -146,10 +146,13 @@ def validate_ranking(
         if not added and edit.stop_reason is None:
             raise ValueError("Reveal a new observation, add a missing explanation or record a stop")
         # An amendment can insert a previously omitted explanation but cannot rewrite earlier predictions.
-        keys = [h.key for h in edit.hypotheses if h.key in old_items]
-        if keys != list(old_items) or any(
+        # Unranked withdrawals may move when a client orders by rank. Their
+        # content and status are still frozen, like all existing predictions.
+        keys = [k for k, h in old_items.items() if h.status == "active"]
+        active = [k for k, h in items.items() if k in old_items and h.status == "active"]
+        if active != keys or any(
             items[k].model_dump(exclude={"rank"}) != old_items[k].model_dump(exclude={"rank"})
-            for k in keys
+            for k in old_items
         ):
             raise ValueError("Revising prior predictions requires a newly revealed observation")
         for i, left in enumerate(keys):

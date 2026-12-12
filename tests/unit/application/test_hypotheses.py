@@ -334,3 +334,161 @@ async def test_missing_explanation_cannot_silently_import_a_later_observation(tm
         c, pid, HypothesisEdit.model_validate(dict(edit, revealed=[new["id"]])), record["id"]
     )
     assert unblinded["history"][-1]["revealed"] == [new["id"]]
+
+
+async def test_stop_after_withdrawal_accepts_workbench_sort_but_not_rewrites(tmp_path):
+    c = ResearchControls(init_project(tmp_path, classification=Classification.PUBLIC))
+    pid = (await programs.create(c, "Study"))["id"]
+    sid = await programs.new_session(c, pid, "Observations")
+    m = await materials.register(c, pid, await upload(c, sid, b"a"), "other", "First")
+    initial = draft(hypotheses.index(c, pid)["cutoff"], m["id"])
+    a, b = initial["hypotheses"]
+    initial["hypotheses"].append(dict(b, key="third"))
+    first = await hypotheses.save(c, pid, HypothesisEdit.model_validate(initial))
+    new = await materials.register(c, pid, await upload(c, sid, b"b"), "other", "Second")
+    revealed = dict(
+        initial,
+        prior_revision=first["history"][-1]["id"],
+        revealed=[new["id"]],
+        cutoff=hypotheses.index(c, pid)["cutoff"],
+        hypotheses=[dict(a, status="withdrawn"), b, initial["hypotheses"][2]],
+    )
+    second = await hypotheses.save(c, pid, HypothesisEdit.model_validate(revealed), first["id"])
+    version = second["history"][-1]
+    withdrawn, one, two = version["hypotheses"]
+    assert [h["rank"] for h in version["hypotheses"]] == [None, 1, 2]
+    stop = dict(
+        initial,
+        cutoff=hypotheses.index(c, pid)["cutoff"],
+        prior_revision=version["id"],
+        stop_reason="needs_samples",
+        hypotheses=[one, two, withdrawn],
+    )
+    for altered in (
+        [one, two, dict(withdrawn, prediction="Rewritten")],
+        [dict(two, rank=1), dict(one, rank=2), withdrawn],
+        [one, dict(two, rank=1), withdrawn],
+        [one, two, dict(withdrawn, status="active", rank=3)],
+    ):
+        with pytest.raises(ValueError, match="newly revealed"):
+            await hypotheses.save(
+                c, pid, HypothesisEdit.model_validate(dict(stop, hypotheses=altered)), first["id"]
+            )
+    final = await hypotheses.save(c, pid, HypothesisEdit.model_validate(stop), first["id"])
+    assert final["history"][-1]["stop_reason"] == "needs_samples"
+    assert final["history"][:-1] == second["history"]
+    rebuild(c.store.db)
+    assert hypotheses.index(c, pid)["records"] == [final]
+
+
+async def test_handoff_links_to_scoped_comparison_events_without_importing_child_history(tmp_path):
+    from tests.unit.application.test_comparison_execution import KernelFixture, setup_study
+
+    from bioquorum.application import comparison_execution
+    from bioquorum.core import events as ev
+    from bioquorum.core.enums import Actor
+    from bioquorum.core.ids import new_id
+    from bioquorum.core.refs import NamedValue
+    from bioquorum.runtime import Script
+    from bioquorum.runtime.values import value_output
+
+    async def factory(_):
+        return (
+            KernelFixture()
+            .on("cut = 2", Script.fail("ValueError", "no samples"))
+            .on(
+                "cut = 1",
+                Script(
+                    outputs=[
+                        value_output("n", 3, unit="records"),
+                        value_output("unrelated_metric", 26),
+                    ]
+                ),
+            )
+        )
+
+    c, sid, plan, _ = setup_study(tmp_path)
+    c.kernel_factory = factory
+    pid = (await programs.create(c, "Study"))["id"]
+    other = (await programs.create(c, "Separate study"))["id"]
+    await programs.attach(c, pid, sid)
+    await comparison_execution.execute(c, sid, plan.comparison_id)
+    before = hypotheses.index(c, pid)
+    arm, failed = [s for s in before["evidence"] if s["type"] == "comparison_arm_finished"]
+    link = arm["details"]
+    assert link["value"] == 3 and link["unit"] == "records"
+    child = link["run_session_id"]
+    setup = c.store.read(child, types=["run_finished"])[0]
+    assert setup.id != link["run_event_id"]
+    unrelated = c.store.append(
+        plan.source.model_copy(update={"run_id": new_id(), "kernel_id": new_id()}),
+        actor=Actor.TOOL,
+        session_id=child,
+    )
+    late = c.store.append(
+        ev.RunFinished(
+            run_id=unrelated.payload["run_id"],
+            run_key="late",
+            values=[NamedValue(name="unrelated_later_observation", value=99)],
+        ),
+        actor=Actor.TOOL,
+        session_id=child,
+    )
+    ranking = draft(before["cutoff"], arm["id"])
+    ranking["hypotheses"][1]["counterevidence"] = [failed["id"]]
+    await hypotheses.save(c, pid, HypothesisEdit.model_validate(ranking))
+    with ZipFile(await program_record.export(c, pid)) as archive:
+        assert f"sessions/{child}.zip" not in archive.namelist()
+        raw = archive.read("records.json")
+        assert b"unrelated_later_observation" not in raw
+        assert b"unrelated_metric" not in raw
+        records = json.loads(raw)
+        by_id = {entry["id"]: entry for entry in records}
+        assert len(records) == len(by_id)
+        assert json.loads(archive.read("handoff.json"))["hypotheses"][0]["history"][0]["evidence"]
+    for event_id in (arm["id"], failed["id"], link["plan_event_id"], link["run_event_id"]):
+        assert event_id in by_id
+        assert program_record.record(c, pid, event_id) == by_id[event_id]
+        with pytest.raises(LookupError):
+            program_record.record(c, other, event_id)
+    assert by_id[link["plan_event_id"]]["details"]["spec"]["metric"] == "n"
+    assert by_id[link["run_event_id"]]["details"]["values"][0]["value"] == 3
+    assert by_id[failed["id"]]["details"]["error"]
+    for entry in (setup, unrelated, late):
+        assert entry.id not in by_id
+        with pytest.raises(LookupError):
+            program_record.record(c, pid, entry.id)
+
+
+async def test_cited_comparison_variant_includes_its_frozen_baseline_once(tmp_path):
+    from tests.unit.application.test_comparison_execution import KernelFixture, setup_study
+
+    from bioquorum.application import comparison_execution
+    from bioquorum.runtime import Script
+    from bioquorum.runtime.values import value_output
+
+    async def factory(_):
+        kernel = KernelFixture()
+        for cutoff in (1, 2):
+            kernel.on(
+                f"cut = {cutoff}", Script(outputs=[value_output("n", 4 - cutoff, unit="records")])
+            )
+        return kernel
+
+    c, sid, plan, _ = setup_study(tmp_path)
+    c.kernel_factory = factory
+    pid = (await programs.create(c, "Observer"))["id"]
+    await programs.attach(c, pid, sid)
+    await comparison_execution.execute(c, sid, plan.comparison_id)
+    current = hypotheses.index(c, pid)
+    base, variant = [s for s in current["evidence"] if s["type"] == "comparison_arm_finished"]
+    assert variant["details"]["status"] == "stable"
+    edit = draft(current["cutoff"], variant["id"])
+    await hypotheses.save(c, pid, HypothesisEdit.model_validate(edit))
+    for joined in (False, True):
+        if joined:
+            await programs.attach(c, pid, base["details"]["run_session_id"])
+        with ZipFile(await program_record.export(c, pid)) as archive:
+            refs = [item["id"] for item in json.loads(archive.read("records.json"))]
+            for row in [base, variant]:
+                assert refs.count(row["details"]["run_event_id"]) == 1

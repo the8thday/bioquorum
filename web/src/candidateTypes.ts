@@ -24,10 +24,11 @@ export type Measurement = Owned & {
   kind:"measured" | "computed" | "predicted"; normalized_value:string; normalized_unit:string;
   unit_normalized:boolean;
   evidence_grade:EvidenceGrade | null; attribution_status:"pending" | "confirmed" | "excluded";
-  needs_review:boolean; review_reasons:string[]; import_id?:string; mapping_id?:string;
+  needs_review:boolean; review_reasons:string[]; can_check_evidence:boolean; import_id?:string; mapping_id?:string;
   page?:number; quote?:string; normalized_method?:string;
   recalculations?:{raw_material_version_id:string; run_id:string; value_name:string; value:number; unit:string;
-    tolerance:number; tolerance_unit:string; matched:boolean;event_id:string}[];
+    tolerance:number; tolerance_unit:string; matched:boolean;event_id:string;
+    reduction?:{operation:string;column:string;rows:number}|null}[];
   agreements?:{other_measurement_id:string; tolerance:number; tolerance_unit:string; independence:"batch"|"orthogonal";
     orthogonal_reason?:string;matched:boolean;event_id:string}[];
   source_hash?:string; source_event_id?:string; proposal_id?:string; attribution_reason?:string;

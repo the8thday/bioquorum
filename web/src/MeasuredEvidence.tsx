@@ -14,6 +14,8 @@ export function MeasuredEvidence({row}:{row:Measurement}) {
   return <section className="measurement-evidence">
     {grade && <dl><dt>Measured evidence</dt><dd>{grades[grade]}</dd>
       <dt>Attribution</dt><dd>{attribution[row.attribution_status]}</dd></dl>}
+    {grade==="sourced" && row.recalculations?.some(r=>r.matched && !r.reduction) &&
+      <p className="warning">Raw calculation unverified. A matching run value alone cannot confirm a recalculation.</p>}
     {row.quote && <blockquote>Page {row.page} · {row.quote}</blockquote>}
     {row.needs_review && <div className="warning"><strong>Needs review</strong>
       <ul>{row.review_reasons.map((reason,i)=><li key={i}>{reason}</li>)}</ul></div>}

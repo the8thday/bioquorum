@@ -262,3 +262,34 @@ def test_saving_visible_permissions_retains_site_compute_revocation(tmp_path):
     assert result["revision"] and ws.config["permissions"]["revoked"] == [
         ["network", "compute:research"]
     ]
+
+
+@pytest.mark.parametrize("target", ["*", "packages:python"])
+def test_editing_visible_permissions_cannot_restore_hidden_revocations(tmp_path, target):
+    from bioquorum.application.settings import SettingsEdit, project_state, save
+    from bioquorum.application.workspace import default_permissions
+    from bioquorum.core.enums import PermissionClass
+    from bioquorum.policy.permissions import PermissionRequest
+
+    init_project(tmp_path)
+    (tmp_path / "bioquorum.toml").write_text(
+        f'[permissions]\nrevoked = [["network", "{target}"], ["connector", "pubmed.example"]]\n'
+    )
+    controls = ResearchControls(load(tmp_path))
+    for revoked in ([["execute", "python"]], []):
+        revision, _ = project_state(controls)
+        save(controls, SettingsEdit(revision=revision, patch={"permissions": {"revoked": revoked}}))
+        reopened = load(tmp_path)
+        network, connector = PermissionClass.NETWORK, PermissionClass.CONNECTOR
+        policy = default_permissions(reopened, allow=[network, connector], servers=[])
+        for permission, name in [(network, "packages:python"), (connector, "pubmed.example")]:
+            assert policy.lookup(PermissionRequest(permission, name)) is None
+        assert (policy.lookup(PermissionRequest(network, "compute:worker")) is None) == (
+            target == "*"
+        )
+        assert (
+            policy.lookup(
+                PermissionRequest(PermissionClass.EXECUTE, "python", project_id=reopened.project_id)
+            )
+            is None
+        ) == bool(revoked)

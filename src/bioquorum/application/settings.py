@@ -294,17 +294,11 @@ def _validate(ws: Workspace, store: EventStore, patch: dict[str, dict[str, Any]]
     if "permissions" in patch:
         permissions = patch["permissions"]
         pairs = [[g.permission.value, g.target] for g in _grants(ws)]
-        # The UI only edits visible grants. Preserve revocations for disabled sources
-        # and compute targets administered outside the project.
+        # The editor owns exactly the visible grants, including when a connector is offline.
         hidden = [
             entry
             for entry in ws.config.get("permissions", {}).get("revoked", [])
-            if len(entry) == 2
-            and (
-                (entry[0] == "connector" and entry[1].startswith("institution:"))
-                or (entry[0] in ("execute", "network") and entry[1].startswith("compute:"))
-            )
-            and entry not in pairs
+            if entry not in pairs
         ]
         if (
             set(permissions) != {"revoked"}

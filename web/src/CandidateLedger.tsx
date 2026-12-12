@@ -52,9 +52,11 @@ function MeasuredValue({data,row,action,evidenceEdit}: {data:CandidateLedgerData
       <dt>Source</dt><dd><EvidenceSource row={row} data={data}/></dd>
       <dt>Recorded</dt><dd>{row.actor} · <time dateTime={row.recorded_at}>{new Date(row.recorded_at).toLocaleString()}</time></dd></dl>
     <MeasuredEvidence row={row}/>
-    {row.recalculations?.map(check=><details key={check.event_id}><summary>Recalculation · {check.matched?"within tolerance":"outside tolerance"}</summary>
+    {row.recalculations?.map(check=><details key={check.event_id}><summary>{check.reduction?"Recalculation":"Run comparison"} · {check.matched?"within tolerance":"outside tolerance"}</summary>
       <dl><dt>Raw data</dt><dd><EvidenceSource data={data} row={{material_version_id:check.raw_material_version_id}}/></dd>
         <dt>Run</dt><dd><EvidenceSource data={data} row={{run_id:check.run_id,locator:check.value_name}}/></dd>
+        {check.reduction && <><dt>Verified from raw data</dt>
+          <dd>{check.reduction.operation} of {check.reduction.column} · {check.reduction.rows} rows</dd></>}
         <dt>Run value</dt><dd>{check.value} {check.unit}</dd>
         <dt>Absolute tolerance</dt><dd>{check.tolerance} {check.tolerance_unit}</dd></dl>
     </details>)}
@@ -73,7 +75,7 @@ function MeasuredValue({data,row,action,evidenceEdit}: {data:CandidateLedgerData
       {row.source_event_id && <><dt>Run event</dt><dd><code>{row.source_event_id}</code></dd></>}
       {row.attribution_reason && <><dt>Attribution reason</dt><dd>{row.attribution_reason}</dd></>}
       {row.proposal_id && <><dt>Proposal ID</dt><dd><code>{row.proposal_id}</code></dd></>}</dl></details>
-    {evidenceEdit && row.evidence_grade && row.evidence_grade!=="unsourced" && !row.needs_review && row.attribution_status!=="excluded" &&
+    {evidenceEdit && row.can_check_evidence &&
       <div className="candidate-actions"><button className="quiet" onClick={()=>evidenceEdit({kind:"recompute",row})}>Link recalculation</button>
         <button className="quiet" onClick={()=>evidenceEdit({kind:"agreement",row})}>Check independent agreement</button></div>}
     {action && <button className="quiet" onClick={action}>Update attribution</button>}

@@ -98,3 +98,55 @@ async def test_revocation_between_locator_and_body_ends_the_read(tmp_path, monke
     with pytest.raises(ValueError, match="Access denied"):
         await api.read_snapshot(c, "lims", "STUDY-01", "S-001", "M-001", "r2")
     assert received == ["metadata"]
+
+
+@pytest.mark.parametrize("phase", ["response", "retention"])
+async def test_revoked_snapshot_is_never_retained(tmp_path, monkeypatch, phase):
+    from contextlib import asynccontextmanager
+
+    from bioquorum.application import programs, settings, source_materials
+    from bioquorum.connectors.institution import fixture_reader
+    from bioquorum.core.hashing import sha256_bytes
+
+    c = setup(tmp_path)
+    pid = (await programs.create(c, "Study"))["id"]
+    other = ResearchControls(workspace.load(tmp_path))
+    other.ws.config["institutional_sources"] = c.ws.config["institutional_sources"]
+    control = await api.read_snapshot(c, "lims", "STUDY-01", "S-001", "M-001", "r1")
+    assert control.content
+    digest = sha256_bytes(control.content)
+
+    def revoke():
+        settings.save(
+            other,
+            settings.SettingsEdit(
+                revision=None,
+                patch={"permissions": {"revoked": [["connector", "institution:lims"]]}},
+            ),
+        )
+
+    @asynccontextmanager
+    async def reader(cfg, _proxy):
+        real = fixture_reader(json.loads(api._FIXTURE.read_text())[cfg.kind])
+
+        async def read(params):
+            result = await real(params)
+            if params["view"] == "snapshot" and phase == "response":
+                revoke()
+            return result
+
+        yield read
+
+    invoke_project = source_materials.invoke_project
+
+    async def paused(*args):
+        if phase == "retention":
+            revoke()
+        return await invoke_project(*args)
+
+    monkeypatch.setattr(api, "_reader", reader)
+    monkeypatch.setattr(source_materials, "invoke_project", paused)
+    with pytest.raises(ValueError, match="Access denied"):
+        await source_materials.import_record(c, pid, "lims", "STUDY-01", "S-001", "M-001", "r1")
+    assert not c.store.read(None, types=["institutional_revision_imported"])
+    assert not c.ws.cas().has(digest) and not list(tmp_path.glob("institution-*"))

@@ -16,7 +16,7 @@ function AttributionDecision({row,data}:{row:Measurement;data:CandidateLedgerDat
       {row.attribution_status==="pending" && <option value="confirm">Confirm attribution</option>}
       <option value="correct">Correct attribution</option><option value="exclude">Exclude row</option>
     </select></label>
-    {action==="correct" && <AttributionFields data={data} prefix={prefix} candidateId={row.resolved_id}
+    {action==="correct" && <AttributionFields data={data} prefix={prefix} candidateId={row.candidate_id}
       constructId={row.construct_id} batchId={row.batch_id} propertyName={row.property_name}/>}
     {(action==="correct" || action==="exclude") && <label>Reason<textarea name={prefix+"reason"} required rows={2}/></label>}
   </fieldset>;
@@ -29,12 +29,24 @@ export function AttributionReviewForm({batch,data}:{batch:MeasuredImport;data:Ca
     {rows.map(row=><AttributionDecision key={row.id} row={row} data={data}/>)}</>;
 }
 
-export function readReview(form:FormData,importId:string) {
+export function readReview(form:FormData,importId:string,rows:Measurement[]) {
+  const originals = new Map(rows.map(row=>[row.id,row]));
   const decisions = form.getAll("review_row").flatMap(id=>{
     const prefix=id+"_";
     const action=textField(form,prefix+"action");
     if (!action) return [];
-    return [{measurement_id:id,action,...(action==="correct"?readAttribution(form,prefix):{}),
+    let correction = {};
+    if (action==="correct") {
+      const row = originals.get(String(id));
+      if (!row) throw new Error("This measurement changed. Reload before reviewing.");
+      const fields = readAttribution(form,prefix);
+      const sameOwner = fields.candidate_id===row.candidate_id;
+      const sameLocation = sameOwner && fields.construct_id===(row.construct_id ?? undefined)
+        && fields.batch_id===(row.batch_id ?? undefined);
+      correction = sameLocation ? {property_name:fields.property_name} :
+        {...fields,candidate_id:sameOwner ? row.resolved_id : fields.candidate_id};
+    }
+    return [{measurement_id:id,action,...correction,
       ...(action==="exclude" || action==="correct" ? {reason:textField(form,prefix+"reason")} : {})}];
   });
   if (!decisions.length) throw new Error("Select a decision for at least one row.");
@@ -46,8 +58,8 @@ export function ComparisonForm({row,data,recompute}:{
 }) {
   const [runId,setRunId] = useState("");
   const run = data.sources.runs.find(r=>r.id===runId);
-  const comparisons = data.measurements.filter(other=>other.kind==="measured" && other.id!==row.id
-    && other.resolved_id===row.resolved_id && other.attribution_status!=="excluded");
+  const comparisons = data.measurements.filter(other=>other.can_check_evidence && other.id!==row.id
+    && other.resolved_id===row.resolved_id);
   return <>
     <p>{row.property_name} · {row.value} {row.unit} · {row.method}</p>
     {recompute ? <>

@@ -270,3 +270,64 @@ async def test_failed_prerequisite_links_to_the_actual_run_and_reason(tmp_path):
     for row in record["rows"]:
         assert row["status"] == "failed" and "missing setup" in row["reason"]
         assert row["run_id"] and row["code"] == "n = 4" and row["value"] is None
+
+
+async def test_result_arriving_after_arm_closure_is_not_comparison_evidence(tmp_path):
+    from bioquorum.application import hypotheses, program_record, programs
+    from bioquorum.application.comparisons import comparison_record
+
+    c, sid, plan, _ = setup_study(tmp_path)
+    pid = (await programs.create(c, "Frozen comparison"))["id"]
+    await programs.attach(c, pid, sid)
+    child, attempt, rid = new_id(), new_id(), new_id()
+    _, opening = c.store.append_streams(
+        [
+            (child, ev.SessionCreated(project_id=c.ws.project_id, title="Late output")),
+            (
+                sid,
+                ev.ComparisonArmStarted(
+                    comparison_id=plan.comparison_id, arm=0, attempt_id=attempt, session_id=child
+                ),
+            ),
+        ],
+        actor=Actor.USER,
+    )
+    request = c.store.append(
+        ev.ToolCallRequested(
+            call_id=attempt, tool="compare_method_arm", args={}, permission=PermissionClass.EXECUTE
+        ),
+        session_id=child,
+        actor=Actor.USER,
+        causation_id=opening.id,
+    )
+    c.store.append(
+        plan.source.model_copy(update={"run_id": rid, "kernel_id": new_id()}),
+        session_id=child,
+        actor=Actor.TOOL,
+        causation_id=request.id,
+    )
+    closed = c.store.append(
+        ev.ComparisonArmFinished(
+            comparison_id=plan.comparison_id, arm=0, attempt_id=attempt, run_id=rid
+        ),
+        session_id=sid,
+        actor=Actor.SYSTEM,
+        causation_id=opening.id,
+    )
+    before = comparison_record(c.store, sid, plan.comparison_id)
+    assert before["rows"][0]["status"] == "unavailable"
+    late = c.store.append(
+        ev.RunFinished(
+            run_id=rid, run_key="late", values=[NamedValue(name="n", value=99, unit="records")]
+        ),
+        session_id=child,
+        actor=Actor.TOOL,
+        causation_id=request.id,
+    )
+    index = hypotheses.index(c, pid)
+    evidence = next(e for e in index["evidence"] if e["id"] == closed.id)
+    assert evidence["details"]["status"] == "unavailable"
+    assert "run_event_id" not in evidence["details"]
+    with pytest.raises(LookupError):
+        program_record.record(c, pid, late.id)
+    assert comparison_record(c.store, sid, plan.comparison_id) == before

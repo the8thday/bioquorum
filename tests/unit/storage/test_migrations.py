@@ -17,7 +17,14 @@ def test_upgrade_preserves_events_and_rebuilds_projection(tmp_path, prior_versio
     store = EventStore(db)
     old = store.append(ev.SessionTitleSet(title="legacy"), session_id="S", actor=Actor.USER)
     with db.begin() as conn:
-        for table in ("candidate_ledgers", "candidate_records", "program_sessions", "material_versions", "programs", "model_disclosures"):
+        for table in (
+            "candidate_ledgers",
+            "candidate_records",
+            "program_sessions",
+            "material_versions",
+            "programs",
+            "model_disclosures",
+        ):
             conn.exec_driver_sql(f"DROP TABLE {table}")
         conn.execute(
             text("UPDATE schema_meta SET value = :version WHERE key = 'version'"),

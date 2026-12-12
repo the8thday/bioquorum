@@ -501,3 +501,188 @@ async def test_cancellation_interrupts_kernel_and_closes_all_pending_tool_calls(
     failed = [e.payload["call_id"] for e in store.read("S") if e.type == "tool_call_failed"]
     assert len(failed) == 2
     assert any(e.type == "run_cancelled" for e in store.read("S"))
+
+
+@pytest.mark.parametrize(
+    ("name", "code", "outputs"),
+    [
+        ("python_execute", "open('data.txt', 'a').write('row')", ["data.txt"]),
+        ("python_execute", "open('data.txt', 'w').write('row')", ["data.txt"]),
+        ("python_execute", "open('data.txt', 'a').write('row')", []),
+        ("r_execute", "cat('row', file='data.txt', append=TRUE)", ["data.txt"]),
+        ("r_execute", "writeLines('row', 'data.txt')", []),
+    ],
+)
+@pytest.mark.parametrize("same_metadata", [True, False])
+async def test_resume_does_not_repeat_kernel_writes(
+    ctx, store, kernel, name, code, outputs, same_metadata
+):
+    """Interrupt after a successful write and ask for the identical operation on resume."""
+    import asyncio
+
+    path = ctx.workdir / "data.txt"
+
+    def write(_code):
+        with path.open("w" if "'w'" in code or "writeLines" in code else "a") as out:
+            out.write("row\n")
+        return True
+
+    kernel.on(write, Script.stdout("saved"))
+    args = {"code": code, "output_files": outputs}
+    model, _ = scripted(tool_call(name, args))
+
+    def stop_after_result(call, result):
+        assert not result.is_error
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await run_turn(
+            "save",
+            client=client(store, model),
+            registry=default_registry(),
+            ctx=ctx,
+            hooks=Hooks(on_tool_result=stop_after_result),
+        )
+    prior = store.read("S")
+    assert path.read_text() == "row\n"
+    retry_args = args if same_metadata else {"code": code, "timeout_s": 60}
+    retry, seen = scripted(tool_call(name, retry_args), text("Done"))
+    await run_turn(
+        "save",
+        client=client(store, retry),
+        registry=default_registry(),
+        ctx=ctx,
+        resume_events=prior,
+    )
+    assert kernel.executed == [code]
+    assert path.read_text() == "row\n"
+    assert len(store.read("S", types=["run_finished"])) == 1
+    assert len(store.read("S", types=["tool_call_failed"])) == 1
+    assert "already entered" in returned_texts(seen[-1])[-1]
+    (receipt,) = store.read("S", types=["tool_call_finished"])
+    assert receipt.id in returned_texts(seen[-1])[-1]
+
+
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [("r_execute", "x <- 42"), ("python_execute", "x = [1, 2, -3]")],
+)
+async def test_resume_can_restore_literal_assignments(ctx, store, kernel, name, code):
+    from bioquorum.core import events as ev
+
+    prior = store.append(
+        ev.ToolCallRequested(
+            call_id="previous",
+            tool=name,
+            args={"code": code},
+            permission=PermissionClass.EXECUTE,
+        ),
+        session_id="S",
+        actor=Actor.AGENT,
+    )
+    model, _ = scripted(tool_call(name, {"code": code}), text("done"))
+    await run_turn(
+        "restore",
+        client=client(store, model),
+        registry=default_registry(),
+        ctx=ctx,
+        resume_events=[prior],
+    )
+    assert kernel.executed == [code]
+
+
+async def test_unknown_chatgpt_cost_cannot_be_the_only_limit(ctx, store):
+    from bioquorum.agent.budget import Budget
+
+    cfg = ModelsConfig.from_dict(
+        {"providers": {"chatgpt": {}}, "roles": {"worker": "chatgpt:fixture"}}
+    )
+    model, seen = scripted(tool_call("missing", {}), text("stop"))
+    priced = ModelClient(
+        Router(cfg), store, factory=lambda route: model, prices={"chatgpt:fixture": (10.0, 10.0)}
+    )
+    with pytest.raises(ValueError, match="requires another limit"):
+        await run_turn(
+            "check", client=priced, registry=default_registry(), ctx=ctx, budget=Budget(usd=0.001)
+        )
+    assert not seen
+    assert not store.read("S")
+    turn = await run_turn(
+        "check",
+        client=priced,
+        registry=default_registry(),
+        ctx=ctx,
+        budget=Budget(usd=0.001, tokens=100000),
+    )
+    assert turn.stop_reason == "model usage unavailable"
+    assert len(seen) == 2
+    calls = store.read("S", types=["model_call_finished"])
+    assert all(not c.payload["cost_known"] and c.payload["input_tokens"] for c in calls)
+    assert not store.read("S", types=["tool_call_requested"])
+
+
+async def test_budget_final_answer_redacts_before_persistence(ctx, store):
+    marker = "sk-" + "x" * 25
+    model, _ = scripted(tool_call("missing", {}), text("partial " + marker))
+    turn = await run_turn(
+        "q", client=client(store, model), registry=default_registry(), ctx=ctx, max_steps=1
+    )
+    assert turn.stopped_early
+    assert marker not in repr(store.read("S"))
+    assert turn.answer.text() == "partial ***"
+    assert conversation(store.read("S"))[-1].text() == "partial ***"
+
+
+async def test_returned_answer_and_binding_feedback_use_the_recorded_text(ctx, store):
+    marker = "sk-" + "x" * 25
+    model, _ = scripted(text("{{" + marker + "}} / " + marker))
+    turn = await run_turn(
+        "q", client=client(store, model), registry=default_registry(), ctx=ctx, binding_retries=1
+    )
+    assert marker not in repr(store.read("S"))
+    assert turn.answer.text() == "{{***}} / ***"
+
+
+async def test_budget_final_answer_redacts_split_text_and_reasoning(ctx, store):
+    marker = "sk-" + "x" * 25
+    reply = pa.ModelResponse(
+        parts=[
+            pa.ThinkingPart(content="notes " + marker, id="reasoning_content"),
+            pa.TextPart(content="partial " + marker[:10]),
+            pa.TextPart(content=marker[10:]),
+        ]
+    )
+    model, _ = scripted(tool_call("missing", {}), reply)
+    turn = await run_turn(
+        "q", client=client(store, model), registry=default_registry(), ctx=ctx, max_steps=1
+    )
+    assert turn.answer.text() == "partial ***"
+    assert marker not in repr(store.read("S"))
+    assert conversation(store.read("S"))[-1].text() == turn.answer.text()
+
+
+@pytest.mark.parametrize("manual", [True, False])
+async def test_compacted_summary_redacts_before_persistence(ctx, store, manual):
+    from bioquorum.agent.budget import Budget, BudgetMeter
+    from bioquorum.agent.compaction import compact_history
+
+    marker = "sk-" + "y" * 25
+    model, _ = scripted(tool_call("missing", {}), text("older notes " * 100))
+    turn = await run_turn(
+        "long input " * 100, client=client(store, model), registry=default_registry(), ctx=ctx
+    )
+    summary, _ = scripted(text("compressed " + marker))
+    await compact_history(
+        client(store, summary),
+        ctx,
+        store.read("S"),
+        BudgetMeter(Budget()),
+        target_bytes=100,
+        binding=False,
+        attempted_through=-1,
+        cause=turn.answer_event_id,
+        manual=manual,
+    )
+    assert marker not in repr(store.read("S"))
+    (compacted,) = store.read("S", types=["context_compacted"])
+    assert compacted.payload["summary"] == "compressed ***"

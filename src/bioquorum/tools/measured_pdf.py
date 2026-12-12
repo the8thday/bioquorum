@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 import time
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 _MAX_PAGES = 500
@@ -103,11 +103,20 @@ def pdf_pages(path: Path) -> list[str]:
 _NUMBER = r"[+\-\u2212]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+\-\u2212]?\d+)?"
 # Qualifiers are checked against the full page, including context a proposed quote omitted.
 _PREFIX = re.compile(
-    r"(?:[<>]\s*=?|[≤≥~≈≃±]|\+/-|\b(?:to|less than|greater than|at least|at most|"
-    r"under|over|approximately|between)|[\u2013\u2014]|\s-\s|\d\s*(?:-|\.\.))\s*$",
+    r"(?:[<>]\s*=?|[≤≥~≈≃±]|\+/-|\b(?:to|(?:less|more|greater|fewer) than|at least|at most|"
+    r"under|over|approximately|between|up to|below|above)|[\u2013\u2014]|\s[-\u2212+]\s|\d\s*(?:-|\.\.)|"
+    r"\d\s*\^|(?<!\w)\d+[\s,.'\u2019]|(?:低于|高于|小于|大于|至多|至少|不超过|约))\s*$",
     re.I,
 )
-_SUFFIX = re.compile(r"^\s*(?:[±~≈]|\+/-|(?:[-\u2013\u2014]|\bto\b|\.\.)\s*[+\-\u2212]?\d)", re.I)
+_LIMIT = (
+    r"\b(?:or|and) (?:less|more|greater|fewer|lower|higher|smaller|larger|below|above|under|over)\b"
+    r"|\b(?:max(?:imum)?|min(?:imum)?)\b|(?:及|或)?以[上下]"
+)
+_SUFFIX = re.compile(
+    r"^\s*(?:[±~≈/\u2044\u2215·⋅\u00d7*^%⁻⁺]|\+/-|per\b|[a-zµμ]+(?:⁻|[\^\u2212-])\s*[\d¹²³]|"
+    r"(?:[-\u2013\u2014]|\bto\b|\.\.)\s*[+\-\u2212]?\d|[,(]?\s*(?:" + _LIMIT + r"))",
+    re.I,
+)
 
 
 def verify_excerpt(
@@ -122,11 +131,18 @@ def verify_excerpt(
         return "Include at least eight characters of literal page text"
     if excerpt not in source:
         return "The exact excerpt was not found on the stated page"
+    if re.search(_LIMIT, unit, re.I):
+        return "The reported unit contains a limit"
     quantity = re.compile(
         r"(?<![\w.,+\u2212\-])(" + _NUMBER + r")\s*" + re.escape(unit) + r"(?![\w/%])"
     )
     for match in quantity.finditer(excerpt):
-        if len(match[1]) > 80 or Decimal(match[1].replace("\u2212", "-")) != Decimal(str(value)):
+        try:
+            if len(match[1]) > 80 or Decimal(match[1].replace("\u2212", "-")) != Decimal(
+                str(value)
+            ):
+                continue
+        except InvalidOperation:
             continue
         for occurrence in re.finditer(re.escape(excerpt), source):
             start, end = occurrence.start() + match.start(), occurrence.start() + match.end()
@@ -137,6 +153,8 @@ def verify_excerpt(
                 or _PREFIX.search(source[max(0, start - 64) : start])
                 or _SUFFIX.match(source[end : end + 64])
             ):
-                continue
+                # An identical excerpt elsewhere on this page cannot disambiguate the value.
+                break
+        else:
             return None
     return "The excerpt does not support that exact scalar and unit"

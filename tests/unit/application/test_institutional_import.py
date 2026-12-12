@@ -6,15 +6,24 @@ from tests.unit.storage.test_institutional_materials import revision
 
 from bioquorum.application import materials, program_record, programs, source_materials
 from bioquorum.application.controls import ResearchControls
-from bioquorum.application.workspace import init_project
+from bioquorum.application.workspace import init_project, load
 from bioquorum.core.enums import Classification
 from bioquorum.core.institution import SourceSnapshot
 from bioquorum.storage.rebuild import rebuild
 
 
+def fixture_project(root):
+    init_project(root, classification=Classification.INTERNAL)
+    (root / "bioquorum.toml").write_text(
+        '[institutional_sources.in_lab]\nkind="lims"\nclassification="internal"\n'
+        'mode="fixture"\nprojects=["study"]\n'
+    )
+    return ResearchControls(load(root))
+
+
 @pytest.mark.anyio
 async def test_revision_identity_and_permitted_history_survive_export(tmp_path):
-    c = ResearchControls(init_project(tmp_path, classification=Classification.INTERNAL))
+    c = fixture_project(tmp_path)
     program = await programs.create(c, "Study")
     pid = program["id"]
     selected = 0
@@ -22,6 +31,7 @@ async def test_revision_identity_and_permitted_history_survive_export(tmp_path):
         SourceSnapshot.model_validate(
             {
                 **revision(n, mode=mode, status=status).metadata.model_dump(),
+                "source_instance": "fixture:v1:lims",
                 "content": b"sample,value\nA,4\n" if mode == "snapshot" else None,
             }
         )
@@ -77,10 +87,14 @@ def test_simultaneous_identical_imports_leave_one_workspace_file(tmp_path, monke
     from bioquorum.application import workspace
     from bioquorum.storage import materials as stored
 
-    c = ResearchControls(init_project(tmp_path, classification=Classification.INTERNAL))
+    c = fixture_project(tmp_path)
     pid = asyncio.run(programs.create(c, "Study"))["id"]
     snapshot = SourceSnapshot.model_validate(
-        {**revision(1).metadata.model_dump(), "content": b"A,4\n"}
+        {
+            **revision(1).metadata.model_dump(),
+            "source_instance": "fixture:v1:lims",
+            "content": b"A,4\n",
+        }
     )
     boundary = Barrier(2)
     original = stored.source_versions

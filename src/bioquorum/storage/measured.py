@@ -86,6 +86,7 @@ def describe_evidence(
             if (
                 active
                 and link["matched"]
+                and link.get("reduction")
                 and link["basis"] == basis
                 and all(
                     states.get(i) == "active"
@@ -119,11 +120,14 @@ def describe_evidence(
         row["evidence_grade"] = grade
         row["dependency_material_ids"] = sorted(all_deps)
         row["dependency_run_ids"] = sorted(all_runs)
-        row["review_reasons"] = [
+        unavailable = [
             f"Material {i}: {states.get(i, 'unavailable')}"
             for i in sorted(all_deps)
             if states.get(i) != "active"
-        ] + invalid
+        ]
+        # A stale agreement can be checked again if the underlying materials are current.
+        row["can_check_evidence"] = active and not unavailable
+        row["review_reasons"] = unavailable + invalid
         row["needs_review"] = bool(row["review_reasons"])
         row["ambiguous_inputs"] = [
             a

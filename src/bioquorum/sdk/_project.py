@@ -6,7 +6,12 @@ from contextlib import ExitStack, asynccontextmanager, contextmanager
 from pathlib import Path
 
 from bioquorum.application import candidates, materials, programs, record, usage, verify, workspace
-from bioquorum.application.controls import ArchivedSessionError, ConflictError, ResearchControls
+from bioquorum.application.controls import (
+    ArchivedSessionError,
+    ConflictError,
+    ResearchControls,
+    UnverifiableRequestError,
+)
 from bioquorum.application.model_consent import reconcile_disclosure_hosts
 from bioquorum.core.ids import is_id, new_id
 from bioquorum.sdk._candidate_ledger import CandidateLedger, LedgerRow, freeze_row
@@ -45,6 +50,11 @@ def _errors() -> Iterator[None]:
         error = SDKError("not_found", "The requested record was not found.")
     except TimeoutError:
         error = SDKError("timeout", "The wait timed out.")
+    except UnverifiableRequestError:
+        error = SDKError(
+            "invalid_request",
+            "Remove sensitive text and URL fragments before using request_id, or omit request_id.",
+        )
     except ValueError:
         error = SDKError("invalid_request", "The operation or input is invalid.")
     except Exception:

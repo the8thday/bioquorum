@@ -21,3 +21,13 @@ it("does not put a prediction or a calculated output on the measured-evidence la
     expect(html).toContain("Needs review");
   }
 });
+
+it("explains why matching an unverified run does not promote a report",()=>{
+  const link = {raw_material_version_id:"source",run_id:"run",value_name:"response",value:1.24,
+    unit:"mg/mL",tolerance:0,tolerance_unit:"mg/mL",matched:true,event_id:"check"};
+  const view = (reduction?:{column:string;operation:string;rows:number}) =>
+    renderToStaticMarkup(<MeasuredEvidence row={{...sourced,needs_review:false,
+      recalculations:[{...link,reduction}]}}/>);
+  expect(view()).toContain("Raw calculation unverified");
+  expect(view({column:"reading",operation:"mean",rows:2})).not.toContain("Raw calculation unverified");
+});

@@ -22,7 +22,7 @@ export function MeasurementEditor({edit,data,close,saved,reload}:{
   const importActions={table:"Import table",mapping:"Confirm mapping",pdf:"Verify PDF rows",scan:"Record scan rows"};
   const action=edit.kind==="import"?importActions[mode]:edit.kind==="review"?"Apply attribution decisions":dialogTitle;
   function command(form:FormData) {
-    if (edit.kind==="review") return readReview(form,edit.batch.id);
+    if (edit.kind==="review") return readReview(form,edit.batch.id,data.measurements);
     if (edit.kind==="recompute" || edit.kind==="agreement") return readComparison(form,edit.row.id,edit.kind==="recompute");
     if (mode==="mapping") return readMapping(form);
     if (mode==="table") return {op:"import_table",material_version_id:textField(form,"material_version_id"),

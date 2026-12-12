@@ -4,9 +4,9 @@ import pytest
 
 from bioquorum.core import events as ev
 from bioquorum.core.enums import Actor, Classification, PermissionClass
-from bioquorum.core.hashing import sha256_text
+from bioquorum.core.hashing import code_hash, sha256_text
 from bioquorum.core.ids import new_id
-from bioquorum.core.refs import DataRef, NamedValue
+from bioquorum.core.refs import DataRef, NamedValue, VerifiedReduction
 from bioquorum.storage.candidates import ledger, revision
 from bioquorum.storage.rebuild import rebuild
 
@@ -100,14 +100,38 @@ class Study:
             cause=request.id,
         )
 
-    def run(self, raw, value: float | int = 12, unit="nM", synthetic=False, paths=()):
+    def run(
+        self,
+        raw,
+        value: float | int = 12,
+        unit="nM",
+        synthetic=False,
+        paths=(),
+        verified=False,
+        legacy=False,
+    ):
         rid = new_id()
+        output = NamedValue(name="kd", value=value, unit=unit)
+        code = "read_measurement()"
+        proof = None
+        if verified:
+            paths = [raw.uri]
+            code = f"import pandas as pd\nd = pd.read_csv({raw.uri!r})\nbq.value('kd', d['affinity'].mean(), unit={unit!r})"
+            proof = VerifiedReduction(
+                input_path=raw.uri,
+                input_hash=raw.content_hash,
+                code_hash=code_hash(code),
+                operation="mean",
+                column="affinity",
+                rows=2,
+                output=output,
+            )
         self.write(
             ev.RunStarted(
                 run_id=rid,
                 kernel_id="k",
-                code="read_measurement()",
-                code_hash="hash",
+                code=code,
+                code_hash=code_hash(code),
                 inputs=[raw],
                 input_paths=list(paths),
                 synthetic=synthetic,
@@ -116,9 +140,9 @@ class Study:
             actor=Actor.TOOL,
         )
         self.write(
-            ev.RunFinished(
-                run_id=rid, run_key="key", values=[NamedValue(name="kd", value=value, unit=unit)]
-            ),
+            ev.RunFinishedV1(run_id=rid, run_key="key", values=[output])
+            if legacy
+            else ev.RunFinished(run_id=rid, run_key="key", values=[output], reduction=proof),
             session="S",
             actor=Actor.TOOL,
         )
@@ -182,7 +206,7 @@ def test_grade_follows_verified_report_raw_inputs_and_independent_source(store):
     for run in (s.run(ref), s.run(raw_ref, unit="unknown"), s.run(raw_ref, synthetic=True)):
         with pytest.raises(ValueError):
             recalc(run)
-    recalc(s.run(raw_ref, value=0.012, unit="uM"))
+    recalc(s.run(raw_ref, value=0.012, unit="uM", verified=True))
     assert s.view()["measurements"][0]["evidence_grade"] == "recomputable"
     s.edit(
         ev.MeasuredAgreementChecked,
@@ -514,7 +538,7 @@ def test_agreement_is_invalidated_if_both_reports_later_trace_to_shared_raw_byte
             ev.MeasuredRecalculationLinked,
             measurement_id=mid,
             raw_material_version_id=raw,
-            run_id=s.run(data),
+            run_id=s.run(data, verified=True),
             value_name="kd",
             tolerance=0,
             tolerance_unit="nM",
@@ -554,7 +578,7 @@ def test_same_bytes_from_another_line_are_not_a_recalculation_source(store):
         )
     ).id
     s.report(v, r, "M")
-    run = s.run(data)
+    run = s.run(data, verified=True)
 
     def check(raw):
         s.edit(
@@ -730,3 +754,25 @@ def test_duplicate_content_in_one_line_requires_a_unique_original_run_path(store
     )
     m = s.view()["measurements"][0]
     assert m["dependency_material_ids"] == sorted([right, pdf]) and not m["needs_review"]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_matching_number_without_raw_reduction_is_never_promoted(store, legacy):
+    s = Study(store)
+    pdf, ref = s.material("report.pdf")
+    raw, raw_ref = s.material("data.csv")
+    s.report(pdf, ref, "M")
+    s.edit(
+        ev.MeasuredRecalculationLinked,
+        measurement_id="M",
+        raw_material_version_id=raw,
+        run_id=s.run(raw_ref, paths=["data.csv"], legacy=legacy),
+        value_name="kd",
+        tolerance=0,
+        tolerance_unit="nM",
+    )
+    (row,) = s.view()["measurements"]
+    assert row["recalculations"][0]["matched"]
+    assert row["evidence_grade"] == "sourced"
+    rebuild(store.db)
+    assert s.view()["measurements"] == [row]

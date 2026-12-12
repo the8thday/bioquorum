@@ -70,3 +70,48 @@ def test_ambiguous_call_or_rebinding_is_rejected(extra):
     )
     with pytest.raises(ValueError):
         variant_code(code, "python", v)
+
+
+@pytest.mark.parametrize(
+    ("language", "code"),
+    [
+        ("python", "cut = 1\nfrom math import pi as cut\nn = sum(i > cut for i in range(5))"),
+        ("python", "cut = 1\nimport math as cut"),
+        ("python", "cut = 1\nfrom params import *"),
+        ("python", "cut = 1\ndef cut(): pass"),
+        ("python", "cut = 1\nclass cut: pass"),
+        ("python", "cut = 1\ntry: pass\nexcept Exception as cut: pass"),
+        ("python", "cut = 1\nmatch x:\n    case {'x': x, **cut}: pass"),
+        ("python", "cut = 1\ndel cut"),
+        ("r", "cut <- 1\ncut <- median(xs)"),
+        ("r", "  cut <- 0\ncut <- 1\nx <- cut"),
+        ("r", "cut <- 1\nif (TRUE) {cut <<- 0}"),
+        ("r", "cut <- 1\ncut = mean(x)"),
+        ("r", "cut <- 1\nmedian(xs) -> cut"),
+        ("r", 'cut <- 1\nassign("cut", 3)'),
+        ("r", "cut <- 1\nfor (cut in xs) print(cut)"),
+    ],
+)
+def test_non_literal_rebinding_must_not_count_as_a_parameter_change(language, code):
+    v = ComparisonVariant(
+        label="Strict", parameter="cut", baseline=1, alternative=2, rationale="Less noise"
+    )
+    with pytest.raises(ValueError):
+        variant_code(code, language, v)
+
+
+def test_r_comparisons_and_other_identifiers_are_not_assignments():
+    code = "cut <- 1\ncutoff <- 3\nif (cut == cutoff) print('cut = 1') # cut <- 4"
+    v = ComparisonVariant(
+        label="Strict", parameter="cut", baseline=1, alternative=2, rationale="Less noise"
+    )
+    assert variant_code(code, "r", v) == code.replace("cut <- 1", "cut <- 2")
+
+
+def test_named_call_parameter_overwritten_in_function_cannot_change_the_result():
+    code = "def analysis(cut):\n    cut = 4\n    return cut\nanalysis(1)"
+    v = ComparisonVariant(
+        label="Strict", parameter="analysis.cut", baseline=1, alternative=2, rationale="Filter"
+    )
+    with pytest.raises(ValueError):
+        variant_code(code, "python", v)

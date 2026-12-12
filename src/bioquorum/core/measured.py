@@ -1,7 +1,7 @@
 """Evidence and researcher attribution for externally reported measurements (ADR-066)."""
 
 import re
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, model_validator
@@ -75,6 +75,25 @@ _METHOD_ALIASES = {
     "biolayer interferometry": "bli",
     "enzyme-linked immunosorbent assay": "elisa",
 }
+
+
+def parse_measurement_number(raw: str) -> int | float:
+    """Reject ambiguous spellings and decimals that would lose significant digits."""
+    if (
+        not re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", raw)
+        or len(raw) > 80
+    ):
+        raise ValueError("Value is not a finite unqualified decimal")
+    try:
+        parsed = Decimal(raw)
+    except InvalidOperation:
+        raise ValueError("Value is outside the supported numeric range") from None
+    if "e" not in raw.lower() and "." not in raw:
+        return int(raw)
+    value = float(parsed)
+    if not parsed.is_finite() or Decimal(str(value)) != parsed:
+        raise ValueError("Numeric value cannot be stored without changing its digits")
+    return value
 
 
 def normalized_method(raw: str) -> str:

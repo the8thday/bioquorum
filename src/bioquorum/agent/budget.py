@@ -40,7 +40,9 @@ class BudgetMeter:
         used = completion.usage.get("input_tokens", 0) + completion.usage.get("output_tokens", 0)
         self.tokens += used
         self.usd += completion.cost_usd or 0.0
-        self.missing_usage |= used == 0
+        self.missing_usage |= used == 0 or (
+            self.limits.usd is not None and completion.cost_usd is None
+        )
 
     def stop_reason(self) -> str | None:
         if self.limits.seconds is not None and monotonic() - self.started >= self.limits.seconds:

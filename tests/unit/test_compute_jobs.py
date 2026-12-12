@@ -508,3 +508,72 @@ async def test_an_unconfirmed_job_keeps_its_reservation_against_invalid_updates(
     with pytest.raises(ValueError):
         controls.store.append(event, actor=Actor.USER, session_id=None)
     assert jobs.show(controls, job) == saved
+
+
+@pytest.mark.anyio
+async def test_compute_writers_respect_sdk_ownership_until_release(project, monkeypatch):
+    import asyncio
+
+    from typer.testing import CliRunner
+
+    from bioquorum.cli import compute
+    from bioquorum.cli.main import app
+    from bioquorum.sdk import open_project
+
+    controls, spec = project
+    root = controls.ws.root
+    spec_file = root / "request.json"
+    spec_file.write_text(spec.model_dump_json())
+    sid = controls.new_session("Collect here")
+    dest, endpoint = target(), Endpoint()
+    ready = await jobs.plan(controls, spec, dest)
+    await jobs.operate(controls, ready, dest, endpoint, "submit")
+    await jobs.operate(controls, ready, dest, endpoint, "collect")
+    waiting = await jobs.plan(controls, spec, dest)
+    monkeypatch.setattr(jobs, "configured", lambda *_: dest)
+    monkeypatch.setattr(compute, "WorkerProcess", lambda _: endpoint)
+    commands = (
+        ["plan", str(spec_file), dest.alias],
+        ["run", "submit", waiting],
+        ["attach", ready, sid],
+    )
+
+    async def run(args):
+        return await asyncio.to_thread(CliRunner().invoke, app, ["compute", *args, "-C", str(root)])
+
+    async with open_project(root):
+        prior = controls.store.count()
+        for command in commands:
+            result = await run(command)
+            assert result.exit_code == 1 and "owns this project" in result.output
+            assert controls.store.count() == prior
+            assert endpoint.submissions == 1
+        assert (await run(["list"])).exit_code == 0
+    for command in commands:
+        result = await run(command)
+        assert result.exit_code == 0, result.output
+    assert endpoint.submissions == 2
+    assert controls.store.read(sid, types=["compute_job_attached"])
+
+
+@pytest.mark.anyio
+async def test_visible_permission_edit_does_not_authorize_remote_submit_on_reopen(project):
+    from bioquorum.application.settings import SettingsEdit, save
+
+    controls, spec = project
+    root = controls.ws.root
+    (root / "bioquorum.toml").write_text('[permissions]\nrevoked=[["network","*"]]\n')
+    owner = ResearchControls(workspace.load(root))
+    dest = ComputeTarget(alias="worker", backend="ssh")
+    job = await jobs.plan(owner, spec, dest)
+    endpoint = Endpoint()
+    with pytest.raises(ValueError, match=r"(?i)denied|revoked"):
+        await jobs.operate(owner, job, dest, endpoint, "submit")
+    save(
+        owner,
+        SettingsEdit(revision=None, patch={"permissions": {"revoked": [["execute", "python"]]}}),
+    )
+    reopened = ResearchControls(workspace.load(root))
+    with pytest.raises(ValueError, match=r"(?i)denied|revoked"):
+        await jobs.operate(reopened, job, dest, endpoint, "submit")
+    assert endpoint.submissions == 0

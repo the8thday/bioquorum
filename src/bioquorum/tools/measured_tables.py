@@ -3,11 +3,28 @@
 import csv
 import posixpath
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
-type Row = tuple[int, list[str | None]]
+
+@dataclass(frozen=True, slots=True)
+class ExcelNumber:
+    raw: str
+    format_id: int
+
+    def for_field(self, role: str) -> str:
+        # A number's stored magnitude need not be its displayed identifier (e.g. 007).
+        if role in {"candidate", "construct", "batch"} and (
+            self.format_id != 0 or not re.fullmatch(r"0|[1-9][0-9]{0,10}", self.raw)
+        ):
+            raise ValueError("Use a text cell for the Excel identifier to preserve its spelling")
+        return self.raw
+
+
+type Cell = str | ExcelNumber | None
+type Row = tuple[int, list[Cell]]
 _MAX_ROWS = 5000
 _MAX_COLS = 256
 _MAX_BYTES = 16 * 1024 * 1024
@@ -38,22 +55,22 @@ def _strings(node) -> str:
     )
 
 
-def _ordinary_styles(archive: ZipFile) -> set[int]:
+def _ordinary_styles(archive: ZipFile) -> dict[int, int]:
     """Reject number formats that change the displayed magnitude or turn it into a date."""
     if "xl/styles.xml" not in archive.namelist():
-        return {0}
+        return {0: 0}
     styles = _xml(archive, "xl/styles.xml")
     custom = {
         int(item.get("numFmtId", "-1")): item.get("formatCode", "")
         for item in styles.findall(f"{_NS}numFmts/{_NS}numFmt")
     }
-    supported = set()
+    supported = {}
     for index, item in enumerate(styles.findall(f"{_NS}cellXfs/{_NS}xf")):
         code = int(item.get("numFmtId", "0"))
         if code in {0, 1, 2, 3, 4, 11, 48, 49} or re.fullmatch(
             r"(?:#,##)?[0#]+(?:[.][0#]+)?(?:[Ee][+\-]?[0#]+)?", custom.get(code, "")
         ):
-            supported.add(index)
+            supported[index] = code
     return supported
 
 
@@ -96,6 +113,12 @@ def _xml_rows(archive: ZipFile, sheet: str) -> list[Row]:
     )
     ordinary = _ordinary_styles(archive)
     data = _xml(archive, path)
+    column_styles: dict[int, str] = {}
+    for col in data.findall(f"{_NS}cols/{_NS}col"):
+        if (style := col.get("style")) is not None:
+            first, last = int(col.attrib["min"]), int(col.attrib["max"])
+            for index in range(max(1, first), min(last, _MAX_COLS) + 1):
+                column_styles[index] = style
     rows: list[Row] = []
     previous = 0
     for row in data.findall(f"{_NS}sheetData/{_NS}row"):
@@ -103,7 +126,7 @@ def _xml_rows(archive: ZipFile, sheet: str) -> list[Row]:
         if number <= previous or number > 1048576:
             raise ValueError("Invalid worksheet row coordinate")
         previous = number
-        values: list[str | None] = []
+        values: list[Cell] = []
         for cell in row.findall(_NS + "c"):
             addr = _CELL.fullmatch(cell.get("r", ""))
             if not addr or int(addr[2]) != number:
@@ -116,10 +139,11 @@ def _xml_rows(archive: ZipFile, sheet: str) -> list[Row]:
             kind = cell.get("t", "n")
             value = cell.findtext(_NS + "v", "")
             inline = cell.find(_NS + "is")
+            style = int(cell.get("s", row.get("s", column_styles.get(column, "0"))))
             if (
                 cell.find(_NS + "f") is not None
                 or kind not in ("n", "s", "inlineStr", "str")
-                or (kind == "n" and int(cell.get("s", "0")) not in ordinary)
+                or (kind == "n" and style not in ordinary)
             ):
                 val = None
             elif kind == "s":
@@ -129,11 +153,13 @@ def _xml_rows(archive: ZipFile, sheet: str) -> list[Row]:
                 val = strings[index]
             elif kind == "inlineStr":
                 val = _strings(inline) if inline is not None else ""
+            elif kind == "n" and value:
+                val = ExcelNumber(value, ordinary[style])
             else:
                 val = value
             values.extend([""] * (column - len(values) - 1))
             values.append(val)
-        if any(v is None or v.strip() for v in values):
+        if any(not isinstance(v, str) or v.strip() for v in values):
             rows.append((number, values))
             if len(rows) > _MAX_ROWS:
                 raise ValueError("Too many spreadsheet rows for one import")

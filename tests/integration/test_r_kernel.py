@@ -170,7 +170,7 @@ async def test_real_bilingual_file_binding_and_portable_replay(tmp_path):
         r = await invoke(
             registry.get("r_execute"),
             {
-                "code": 'd <- read.csv("counts.csv"); bq_value("sum_r", sum(d$x))',
+                "code": 'd <- read.csv("counts.csv"); bq_value("sum_r", sum(d$x), "counts")',
                 "input_files": ["counts.csv"],
             },
             ctx,
@@ -186,6 +186,11 @@ async def test_real_bilingual_file_binding_and_portable_replay(tmp_path):
     evidence = Evidence.from_events(history)
     assert all(b.ok for b in find_bindings("{{n_py}} {{sum_r}}", evidence))
     assert evidence.values["sum_r"].value.value == 8
+    completed = [p for event in history if isinstance(p := event.parsed(), ev.RunFinished)]
+    proof = completed[-1].reduction
+    assert proof and proof.operation == "sum" and proof.column == "x"
+    assert proof.input_hash == starts[-1].inputs[0].content_hash
+    assert proof.output == evidence.values["sum_r"].value
     out = await verify.export_bundle(c, sid)
     extracted = tmp_path / "standalone"
     with ZipFile(verify.bundle_file(c, sid, out["id"])) as archive:

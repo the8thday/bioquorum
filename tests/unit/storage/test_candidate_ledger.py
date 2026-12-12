@@ -459,9 +459,13 @@ def test_protected_materials_cannot_back_candidate_data(store):
         )
     )
     restricted = owner(
-        institutional_revision(1, mode="reference", record="internal").model_copy(update={"program_id": "P-line"})
+        institutional_revision(1, mode="reference", record="internal").model_copy(
+            update={"program_id": "P-line"}
+        )
     )
-    foreign = owner(institutional_revision(1).model_copy(update={"project_id": "Q", "program_id": "Q-line"}))
+    foreign = owner(
+        institutional_revision(1).model_copy(update={"project_id": "Q", "program_id": "Q-line"})
+    )
     head = owner(
         ev.CandidateRegistered(
             project_id="P", prior_revision=None, candidate_id="A", name="A", source="LIMS"

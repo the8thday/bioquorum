@@ -73,15 +73,18 @@ export function AttributionFields({data,prefix,candidateId,constructId,batchId,p
   const [candidate,setCandidate] = useState(candidateId || "");
   const [construct,setConstruct] = useState(constructId || "");
   const [batch,setBatch] = useState(batchId || "");
-  const eligibleBatches = data.batches.filter(b=>b.resolved_id===candidate && (!construct || construct===b.construct_id));
+  const resolved = data.candidates.find(c=>c.id===candidate)?.resolved_id;
+  const original = data.candidates.find(c=>c.id===candidateId && c.id!==c.resolved_id);
+  const eligibleBatches = data.batches.filter(b=>b.resolved_id===resolved && (!construct || construct===b.construct_id));
   return <>
     <label>Candidate<select aria-label="Candidate" required name={prefix+"candidate_id"} value={candidate}
       onChange={e=>{setCandidate(e.target.value);setConstruct("");setBatch("");}}>
       <option value="">Select candidate</option>
+      {original && <option value={original.id}>Keep original · {original.name} · {original.id}</option>}
       {data.candidates.filter(c=>c.id===c.resolved_id).map(c=><option key={c.id} value={c.id}>{c.name} · {c.id}</option>)}
     </select></label>
     <label>Construct<select aria-label="Construct" name={prefix+"construct_id"} value={construct} onChange={e=>{setConstruct(e.target.value);setBatch("");}}>
-      <option value="">Unknown construct</option>{data.constructs.filter(c=>c.resolved_id===candidate)
+      <option value="">Unknown construct</option>{data.constructs.filter(c=>c.resolved_id===resolved)
         .map(c=><option key={c.id} value={c.id}>{c.format} · {c.id}</option>)}</select></label>
     <label>Batch<select aria-label="Batch" name={prefix+"batch_id"} value={batch} onChange={e=>{
       setBatch(e.target.value);

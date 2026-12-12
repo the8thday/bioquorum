@@ -98,7 +98,28 @@ module.exports = async function verifyMeasured(page) {
   await confirmed.getByText("Independent measurements agree",{exact:true}).waitFor();
   await confirmed.getByText("Independent check · within tolerance").click();
   await confirmed.getByText("0.5 nM",{exact:true}).waitFor();
-  await confirmed.getByRole("link",{name:/dev-binding\.pdf/}).click();
+  for (const [name,value] of [["dev-binding.pdf","3.2"],["cro-table.csv","2.9"]]) {
+    const report=imported.locator("article").filter({hasText:name});
+    await button(report,"Review batch").click();
+    const row=review.getByRole("group",{name:"KD · "+value+" nM"});
+    await row.getByLabel("Decision").selectOption("correct");
+    await row.getByLabel("Property",{exact:true}).fill("KD human");
+    await row.getByLabel("Reason").fill("Specify assay target");
+    await submit(review,"Apply attribution decisions");
+  }
+  await page.reload();
+  const corrected=record.locator("article").filter({has:page.getByRole("heading",{name:"KD human 3.2 nM"})});
+  await corrected.getByText("Needs review",{exact:true}).waitFor();
+  assert.equal(await button(record,"Check independent agreement").count(),2);
+  assert.equal(await button(record,"Link recalculation").count(),2);
+  await button(corrected,"Check independent agreement").click();
+  await optionByText(agreement.getByLabel("Independent measurement"),"2.9 nM");
+  await agreement.getByLabel("Basis for orthogonal methods").fill("BLI and SPR after target correction");
+  await agreement.getByLabel("Absolute tolerance").fill("0.5");
+  await submit(agreement,"Check independent agreement");
+  await corrected.getByText("Independent measurements agree",{exact:true}).waitFor();
+  assert.equal(await record.getByText("Needs review",{exact:true}).count(),0);
+  await corrected.getByRole("link",{name:/dev-binding\.pdf/}).click();
   const material=page.getByRole("article",{name:"dev-binding.pdf, version 1",exact:true});
   await button(material,"Withdraw version").click();
   await page.getByLabel("Withdrawal reason").fill("Supplier retracted report");
@@ -111,8 +132,10 @@ module.exports = async function verifyMeasured(page) {
   assert.match(page.url(),/#measurement-/);
   await page.reload();
   await record.getByText("Needs review",{exact:true}).first().waitFor();
+  assert.equal(await button(record,"Check independent agreement").count(),0);
+  assert.equal(await button(record,"Link recalculation").count(),0);
   await record.getByText(/Record history/).click();
-  await record.getByText("measured attribution reviewed",{exact:true}).waitFor();
+  await record.getByText("measured attribution reviewed",{exact:true}).first().waitFor();
   await record.getByText(/Confirmed sample ID in report/).first().waitFor();
   await button(page,"Import measurements").click();
   await editor.getByLabel("Import operation").selectOption("scan");

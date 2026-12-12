@@ -8,6 +8,7 @@ from zipfile import ZIP_STORED, ZipFile
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from bioquorum.application import hypotheses, materials, programs, verify
+from bioquorum.application.comparisons import frozen_arm_evidence
 from bioquorum.application.controls import ConflictError, ResearchControls, is_archived
 from bioquorum.application.program_lineage import review_state
 from bioquorum.application.project_tools import invoke_project
@@ -265,6 +266,16 @@ _FIELDS = {
     "coverage_updated": ("assignments",),
     "claim_extracted": ("claim_id", "text", "kind", "source_event_id", "refs"),
     "claim_status_changed": ("claim_id", "from_status", "to_status", "trigger"),
+    "comparison_planned": ("comparison_id", "spec", "prefix_run_ids"),
+    "comparison_arm_started": ("comparison_id", "arm", "attempt_id", "session_id"),
+    "comparison_arm_finished": (
+        "comparison_id",
+        "arm",
+        "attempt_id",
+        "run_id",
+        "error",
+        "elapsed_s",
+    ),
     "hypothesis_ranking_recorded": ("hypothesis_id", "round", "edit"),
     "decision_recorded": ("text", "claims", "decision_id"),
     "decision_revised": ("text", "claims", "decision_id", "prior_revision"),
@@ -283,7 +294,32 @@ _FIELDS = {
 
 
 def record(controls: ResearchControls, pid: str, event_id: str) -> dict:
-    return _record(projected.record(controls.store.db, controls.ws.project_id, pid, event_id))
+    try:
+        event = projected.record(controls.store.db, controls.ws.project_id, pid, event_id)
+    except LookupError:
+        linked = _comparison_results(controls, _log(controls, pid), {event_id})
+        if event_id not in linked:
+            raise
+        return linked[event_id]
+    return _record(event)
+
+
+def _comparison_results(
+    controls: ResearchControls, events: list[ev.Event], wanted: set[str]
+) -> dict[str, dict]:
+    """Link closed comparison outcomes without extending program membership to their children."""
+    if not wanted:
+        return {}
+    arms = {e.id: {"details": {}} for e in events if e.type == "comparison_arm_finished"}
+    results = frozen_arm_evidence(controls.store, events, arms)
+    records = {}
+    for eid in sorted(wanted & results.keys()):
+        terminal, names = results[eid]
+        record = _record(terminal)
+        values = record["details"]["values"]
+        record["details"]["values"] = [item for item in values if item["name"] in names]
+        records[eid] = record
+    return records
 
 
 def _record(event: ev.Event) -> dict:
@@ -346,6 +382,20 @@ async def export(controls: ResearchControls, pid: str) -> Path:
                         records.append(_record(event))
                     except LookupError:
                         continue
+                cited = {
+                    evidence["details"][key]
+                    for series in summary["hypotheses"]
+                    for revision in series["history"]
+                    for evidence in revision["evidence"]
+                    if evidence["type"] == "comparison_arm_finished"
+                    for key in ("run_event_id", "baseline_run_event_id")
+                    if key in evidence["details"]
+                }
+                missing = cited - {record["id"] for record in records}
+                linked = _comparison_results(controls, events, missing)
+                if linked.keys() != missing:
+                    raise ValueError("Missing a frozen comparison measurement for this handoff")
+                records.extend(linked.values())
                 data = canonical_json(records)
                 archive.writestr("records.json", data)
                 digests["records.json"] = sha256_bytes(data)

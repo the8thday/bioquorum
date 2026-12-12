@@ -8,18 +8,19 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from bioquorum.agent import Hooks
-from bioquorum.application import model_setup, recovery, research
+from bioquorum.application import model_setup, recovery, research, turn_requests
 from bioquorum.application import workspace as wsp
 from bioquorum.core import events as ev
-from bioquorum.core.enums import Actor, Classification, ModelRole, PermissionClass, PermissionScope
+from bioquorum.core.enums import Actor, Classification, PermissionClass, PermissionScope
 from bioquorum.core.ids import new_id
 from bioquorum.models import Router
+from bioquorum.models.routing import WorkerDeniedError
+from bioquorum.policy.classification import PolicyViolation
 from bioquorum.policy.permissions import Decision, PermissionPolicy, PermissionRequest
 from bioquorum.policy.secrets import redact
 from bioquorum.runtime.manager import KernelFactory, SessionKernels
 from bioquorum.storage.events import EventStore
-from bioquorum.tools import ToolContext, ToolRegistry, default_registry
-from bioquorum.tools.invoke import invoke_by_name
+from bioquorum.tools import ToolRegistry, default_registry
 
 Outcome = Literal["completed", "failed", "interrupted", "declined"]
 
@@ -30,6 +31,10 @@ class ConflictError(ValueError):
 
 class ArchivedSessionError(ConflictError):
     pass
+
+
+class UnverifiableRequestError(ValueError):
+    """A durable retry key requires input that can be recorded without loss."""
 
 
 @dataclass
@@ -169,36 +174,25 @@ class ResearchControls:
     def _append(self, sid: str, payload: ev.EventPayload, actor: Actor, cause: str) -> ev.Event:
         return self.store.append(payload, session_id=sid, actor=actor, causation_id=cause)
 
-    def _finish(self, sid: str, turn_id: str, outcome: Outcome, error: str = "") -> None:
+    def _finish(
+        self,
+        sid: str,
+        turn_id: str,
+        outcome: Outcome,
+        error: str = "",
+        *,
+        error_code: ev.TurnErrorCode | None = None,
+    ) -> None:
         self._append(
             sid,
-            ev.TurnFinished(turn_id=turn_id, outcome=outcome, error=error),
+            ev.TurnFinished(turn_id=turn_id, outcome=outcome, error=error, error_code=error_code),
             Actor.SYSTEM,
             turn_id,
         )
 
     @staticmethod
     def pending(events: list[ev.Event]) -> tuple[ev.Event, ev.PlanProposed] | None:
-        turns = {}
-        pending = None
-        for event in events:
-            payload = event.parsed()
-            if isinstance(payload, ev.TurnRequested):
-                turns[event.id] = event
-            elif isinstance(payload, ev.PlanProposed) and event.causation_id in turns:
-                pending = (turns[event.causation_id], payload)
-            elif pending and (
-                (
-                    isinstance(payload, (ev.PlanApproved, ev.PlanAbandoned))
-                    and payload.plan_id == pending[1].plan_id
-                )
-                or (
-                    isinstance(payload, (ev.TurnStarted, ev.TurnFinished))
-                    and payload.turn_id == pending[0].id
-                )
-            ):
-                pending = None
-        return pending
+        return turn_requests.pending(events)
 
     def ensure_idle(self) -> None:
         if self.tasks or self.reviewing:
@@ -250,9 +244,6 @@ class ResearchControls:
         ]
 
     async def draft_plan(self, sid: str, question: str) -> dict:
-        from bioquorum.core.messages import Message
-        from bioquorum.review.modeljson import ReviewModelError, parse_json
-
         self.ensure_idle()
         events = self.require_active_session(sid)
         if self.demo or self.pending(events):
@@ -262,36 +253,7 @@ class ResearchControls:
             raise ValueError("Enter a research question between 1 and 12000 characters")
         self.reviewing = True
         try:
-            completion = await self.make_client(self.ws, self.store).complete(
-                ModelRole.PLANNER,
-                [
-                    Message.system(
-                        'Propose a concise research plan. Return JSON {"steps":["..."]} with 1 to 12 short steps.'
-                        + "".join("\n\n" + text for text in research.instruction_context(self.ws))
-                    ),
-                    Message.user(question),
-                ],
-                session_id=sid,
-                classification=self.ws.classification,
-                causation_id=events[-1].id,
-            )
-            try:
-                steps = parse_json(completion.message.text()).get("steps")
-            except (ValueError, ReviewModelError):
-                raise ValueError("The planner returned an invalid draft") from None
-            if (
-                not isinstance(steps, list)
-                or not 1 <= len(steps) <= 12
-                or any(
-                    not isinstance(step, str) or not 1 <= len(step.strip()) <= 600 for step in steps
-                )
-            ):
-                raise ValueError("The planner returned an invalid draft")
-            draft = ev.PlanDrafted(
-                question=question,
-                model=str(completion.route.spec),
-                steps=[redact(step.strip()) for step in steps],
-            )
+            draft = await turn_requests.draft_plan(self, sid, question, events[-1].id)
             self._append(sid, draft, Actor.AGENT, events[-1].id)
             return draft.model_dump()
         finally:
@@ -302,14 +264,20 @@ class ResearchControls:
     ) -> ev.Event:
         """Submit a direct turn or retrieve the original receipt while owning the project."""
         if request_id is not None:
+            question = question.strip()
+            lossless = redact(question) == question
             for event in self.require_session(sid):
                 if event.type != "turn_requested" or event.payload.get("request_id") != request_id:
                     continue
-                if event.payload["question"] != redact(question.strip()) or event.payload[
-                    "attachments"
-                ] != list(dict.fromkeys(attachments)):
+                if (
+                    not lossless
+                    or event.payload["question"] != question
+                    or event.payload["attachments"] != list(dict.fromkeys(attachments))
+                ):
                     raise ConflictError("The request ID already identifies another submission")
                 return event
+            if not lossless:
+                raise UnverifiableRequestError
         return self.submit(sid, question, attachments=attachments, _request_id=request_id)
 
     def submit(
@@ -329,98 +297,21 @@ class ResearchControls:
         events = self.require_active_session(sid)
         if self.pending(events):
             raise ConflictError("Decide the pending plan before submitting a question")
-        if worker_model is not None:
-            if self.demo:
-                raise ValueError("The offline example uses its recorded models")
-            self.model_router().select_worker(worker_model, self.ws.classification, session_id=sid)
-        if reasoning_effort is not None:
-            if self.demo:
-                raise ValueError("The offline example uses its recorded models")
-            target = worker_model or self.default_worker()
-            if target is None or not self.ws.models_config().supports_reasoning_effort(target):
-                raise ValueError("The selected research model does not accept a reasoning effort")
-        if permission_mode is not None and self.demo:
-            raise ValueError("The offline example uses its recorded permissions")
-        if attachments:
-            available = {
-                e.payload["file_id"]
-                for e in self.store.history(sid)
-                if e.type == ev.FileRegistered.event_type
-            }
-            if self.demo or len(attachments) > 8 or set(attachments) - available:
-                raise ValueError("Choose up to eight registered files from this session")
-        if references:
-            from bioquorum.agent.context import reference_text
-            from bioquorum.application.first_pass import valid_followup
-
-            history = self.store.history(sid)
-            options = self.ws.agent_options()
-            if len(references) > 8 or not (
-                options.references
-                or (
-                    options.first_pass and all(valid_followup(history, item) for item in references)
-                )
-            ):
-                raise ValueError("Enable references and select at most eight items")
-            from bioquorum.application.artifacts import resolve_selection
-
-            references = [resolve_selection(self, sid, item) for item in references]
-            for item in references:
-                reference_text(history, item, load_event=self.store.get)
-        question = question.strip()
-        if not question or len(question) > 12000:
-            raise ValueError("Enter a question between 1 and 12000 characters")
-        if research.literature_request(question) is not None:
-            if steps is not None:
-                raise ValueError("Use /literature in a direct turn")
-            if not self.ws.agent_options().literature_subtasks:
-                raise ValueError("Enable literature_subtasks before using /literature")
-        question = redact(question)
-        if steps is not None:
-            steps = [redact(step.strip()) for step in steps]
-            if not 1 <= len(steps) <= 12 or any(not step or len(step) > 600 for step in steps):
-                raise ValueError("Enter 1 to 12 plan steps, each at most 600 characters")
-        if self.demo:
-            from bioquorum.application.demo import check_request
-
-            check_request(self.store.history(sid), question, steps)
-        plan_id = new_id() if steps else None
-        turn = self._append(
+        turn = turn_requests.record_request(
+            self,
             sid,
-            ev.TurnRequested(
-                question=question,
-                request_id=_request_id,
-                plan_id=plan_id,
-                worker_model=worker_model,
-                references=references or [],
-                attachments=list(dict.fromkeys(attachments or [])),
-                reasoning_effort=reasoning_effort,
-                permission_mode=permission_mode,
-            ),
-            Actor.USER,
-            events[-1].id,
+            events,
+            question,
+            steps=steps,
+            worker_model=worker_model,
+            references=references,
+            attachments=attachments,
+            reasoning_effort=reasoning_effort,
+            permission_mode=permission_mode,
+            request_id=_request_id,
         )
-        history = self.store.history(sid) if references else events
-        answered = {e.payload["request_id"] for e in history if e.type == "clarification_answered"}
-        for item in references or ():
-            if (
-                item.kind == "activity"
-                and item.id not in answered
-                and any(e.id == item.id and e.type == "clarification_requested" for e in history)
-            ):
-                self._append(
-                    sid,
-                    ev.ClarificationAnswered(request_id=item.id, turn_id=turn.id),
-                    Actor.USER,
-                    turn.id,
-                )
-                answered.add(item.id)
-        if plan_id and steps:
-            self._append(sid, ev.PlanProposed(plan_id=plan_id, steps=steps), Actor.USER, turn.id)
-        else:
-            self._start(
-                sid, turn.id, question, None, worker_model, reasoning_effort, permission_mode
-            )
+        if turn.payload["plan_id"] is None:
+            self._start(sid, turn, None)
         return turn
 
     async def decide_plan(self, sid: str, turn_id: str, *, approve: bool, reason: str = "") -> None:
@@ -429,19 +320,9 @@ class ResearchControls:
         if pending is None or pending[0].id != turn_id:
             raise ConflictError("That plan is no longer pending")
         turn, plan = pending
-        payload = turn.parsed()
-        assert isinstance(payload, ev.TurnRequested)
         if approve:
             self._append(sid, ev.PlanApproved(plan_id=plan.plan_id), Actor.USER, turn_id)
-            self._start(
-                sid,
-                turn_id,
-                payload.question,
-                plan,
-                payload.worker_model,
-                payload.reasoning_effort,
-                payload.permission_mode,
-            )
+            self._start(sid, turn, plan)
         else:
             self._append(
                 sid, ev.PlanAbandoned(plan_id=plan.plan_id, reason=reason), Actor.USER, turn_id
@@ -455,51 +336,39 @@ class ResearchControls:
             raise ConflictError("Only the latest interrupted research turn can be resumed")
         if set(checked_calls or []) != point.uncertain.keys():
             raise ConflictError("Verify the outcome of the interrupted tools before continuing")
-        request = point.request.parsed()
+        self._start(sid, point.request, point.plan, point)
+
+    def _start(
+        self,
+        sid: str,
+        turn: ev.Event,
+        plan: ev.PlanProposed | None,
+        point: recovery.Checkpoint | None = None,
+    ) -> None:
+        request = turn.parsed()
         assert isinstance(request, ev.TurnRequested)
-        self._append(
-            sid,
-            ev.TurnResumed(turn_id=turn_id, checked_calls=sorted(point.uncertain)),
-            Actor.USER,
-            turn_id,
-        )
+        if point is None:
+            self._append(sid, ev.TurnStarted(turn_id=turn.id), Actor.SYSTEM, turn.id)
+        else:
+            self._append(
+                sid,
+                ev.TurnResumed(turn_id=turn.id, checked_calls=sorted(point.uncertain)),
+                Actor.USER,
+                turn.id,
+            )
         task = asyncio.create_task(
             self._run(
                 sid,
-                turn_id,
+                turn.id,
                 request.question,
-                point.plan,
+                plan,
                 request.worker_model,
                 point,
                 effort=request.reasoning_effort,
                 permission_mode=request.permission_mode,
             )
         )
-        self.tasks[sid] = LiveTurn(task, turn_id)
-
-    def _start(
-        self,
-        sid: str,
-        turn_id: str,
-        question: str,
-        plan: ev.PlanProposed | None,
-        worker_model: str | None,
-        effort: str | None = None,
-        permission_mode: ev.PermissionMode | None = None,
-    ) -> None:
-        self._append(sid, ev.TurnStarted(turn_id=turn_id), Actor.SYSTEM, turn_id)
-        task = asyncio.create_task(
-            self._run(
-                sid,
-                turn_id,
-                question,
-                plan,
-                worker_model,
-                effort=effort,
-                permission_mode=permission_mode,
-            )
-        )
-        self.tasks[sid] = LiveTurn(task, turn_id)
+        self.tasks[sid] = LiveTurn(task, turn.id)
 
     async def _run(
         self,
@@ -589,7 +458,15 @@ class ResearchControls:
             self._finish(sid, turn_id, "interrupted")
             raise
         except Exception as exc:
-            self._finish(sid, turn_id, "failed", redact(str(exc))[:600])
+            self._finish(
+                sid,
+                turn_id,
+                "failed",
+                redact(str(exc))[:600],
+                error_code="policy_denied"
+                if isinstance(exc, PolicyViolation | WorkerDeniedError)
+                else "research_failed",
+            )
         finally:
             self.tasks.pop(sid, None)
 
@@ -695,227 +572,16 @@ class ResearchControls:
         await self.session_kernels.close()
 
     async def recover(self) -> None:
-        """Close incomplete turns left by an earlier process, without re-executing anything."""
-        for row in self.sessions():
-            sid = row["id"]
-            events = self.require_session(sid)
-            pending = self.pending(events)
-            ended = set()
-            for item in events:
-                payload = item.parsed()
-                if isinstance(payload, ev.TurnFinished):
-                    ended.add(payload.turn_id)
-                elif isinstance(payload, ev.TurnResumed):
-                    ended.discard(payload.turn_id)
-            for e in events:
-                if (
-                    isinstance(e.parsed(), ev.TurnRequested)
-                    and e.id not in ended
-                    and (pending is None or pending[0].id != e.id)
-                ):
-                    await self._recover_calls(sid, events[e.seq + 1 :])
-                    self._finish(sid, e.id, "interrupted", "The previous process exited.")
+        await recovery.recover_turns(self)
 
     async def recover_literature(self) -> None:
-        """Close an interrupted child log without running the literature tools again."""
-        from bioquorum.agent.literature import usage
-
-        for row in self.sessions():
-            sid = row["id"]
-            events = self.require_session(sid)
-            closed = {
-                p.task_id for e in events if isinstance(p := e.parsed(), ev.LiteratureFinished)
-            }
-            for event in events:
-                payload = event.parsed()
-                if isinstance(payload, ev.LiteratureStarted) and payload.task_id not in closed:
-                    child = self.store.read(payload.task_id)
-                    await self._recover_calls(payload.task_id, child)
-                    self._append(
-                        sid,
-                        (
-                            ev.SubtaskFinished
-                            if isinstance(payload, ev.SubtaskStarted)
-                            else ev.LiteratureFinished
-                        )(
-                            task_id=payload.task_id,
-                            parent_call_id=payload.parent_call_id,
-                            outcome="cancelled",
-                            prefetched=payload.prefetched,
-                            reason="Previous process exited.",
-                            **usage(self.store.read(payload.task_id)),
-                        ),
-                        Actor.SYSTEM,
-                        event.id,
-                    )
+        await recovery.recover_literature(self)
 
     async def recover_verification(self) -> None:
-        """Record an inconclusive result when a local verification process has exited."""
-        project_history = self.store.read(
-            None,
-            types=(
-                "recompute_started",
-                "recompute_finished",
-                "tool_call_finished",
-                "tool_call_failed",
-            ),
-        )
-        terminal = {
-            e.payload["recompute_id"] for e in project_history if e.type == "recompute_finished"
-        }
-        closed_calls = {
-            e.payload["call_id"]
-            for e in project_history
-            if e.type in ("tool_call_finished", "tool_call_failed")
-        }
-        for event in project_history:
-            if event.type != ev.RecomputeStarted.event_type:
-                continue
-            start = ev.RecomputeStarted.model_validate(event.payload)
-            if start.project_id != self.ws.project_id or start.recompute_id in terminal:
-                continue
-            history = self.require_session(start.session_id)
-            await self._recover_calls(start.session_id, history)
-            note = "The previous process exited before completing the recalculation."
-            endings: list[ev.EventPayload] = [
-                ev.RecomputeFinished(
-                    project_id=start.project_id,
-                    program_id=start.program_id,
-                    material_version_id=start.material_version_id,
-                    recompute_id=start.recompute_id,
-                    status="failed",
-                    reason=note,
-                )
-            ]
-            requested = self.store.get(history[0].causation_id) if history[0].causation_id else None
-            call = requested.parsed() if requested else None
-            if (
-                isinstance(call, ev.ToolCallRequested)
-                and call.tool == "recompute_material"
-                and call.call_id not in closed_calls
-            ):
-                endings.append(ev.ToolCallFailed(call_id=call.call_id, tool=call.tool, error=note))
-            self.store.append_chain(
-                endings, session_id=None, actor=Actor.SYSTEM, causation_id=event.id
-            )
-        for row in self.sessions():
-            sid = row["id"]
-            events = self.require_session(sid)
-            reruns = {p.rerun_id for e in events if isinstance(p := e.parsed(), ev.RerunFinished)}
-            replications = {
-                p.replication_id
-                for e in events
-                if isinstance(p := e.parsed(), ev.ReplicationFinished)
-            }
-            closed_arms = {
-                e.payload["attempt_id"] for e in events if e.type == "comparison_arm_finished"
-            }
-            for event in events:
-                p = event.parsed()
-                if isinstance(p, ev.ComparisonArmStarted) and p.attempt_id not in closed_arms:
-                    from bioquorum.application.comparison_execution import recover_idle_arm
-
-                    await recover_idle_arm(self, sid, event)
-                note = "The previous process exited before completing the comparison."
-                if isinstance(p, ev.RerunStarted) and p.rerun_id not in reruns and p.claim_id:
-                    await self._recover_calls(sid, events[event.seq + 1 :])
-                    self._append(
-                        sid,
-                        ev.RerunFinished(
-                            rerun_id=p.rerun_id,
-                            matched=False,
-                            details={
-                                "claim_id": p.claim_id,
-                                "outcome": "inconclusive",
-                                "runs": [{"reason": note}],
-                            },
-                        ),
-                        Actor.SYSTEM,
-                        event.id,
-                    )
-                elif isinstance(p, ev.ReplicationStarted) and p.replication_id not in replications:
-                    await self._recover_calls(
-                        p.blind_session_id, self.require_session(p.blind_session_id)
-                    )
-                    self._append(
-                        sid,
-                        ev.ReplicationFinished(
-                            replication_id=p.replication_id,
-                            claim_id=p.claim_id,
-                            outcome="inconclusive",
-                            note=note,
-                        ),
-                        Actor.SYSTEM,
-                        event.id,
-                    )
+        await recovery.recover_verification(self)
 
     async def _recover_calls(self, sid: str, events: list[ev.Event]) -> None:
-        reason = "The previous process exited."
-        models: dict[str, tuple[str, ev.ModelCallStarted]] = {}
-        tools: dict[str, tuple[str, str]] = {}
-        runs: dict[str, str] = {}
-        requests: dict[str, tuple[str, ev.PermissionRequested]] = {}
-        for e in events:
-            p = e.parsed()
-            if isinstance(p, ev.ModelCallStarted):
-                models[p.call_id] = (e.id, p)
-            elif isinstance(p, ev.ModelCallFinished | ev.ModelCallFailed):
-                models.pop(p.call_id, None)
-            elif isinstance(p, ev.AssistantMessage):
-                for call in p.message.tool_calls():
-                    tools[call.call_id] = (e.id, call.name)
-            elif isinstance(p, ev.ToolCallRequested):
-                tools[p.call_id] = (e.id, p.tool)
-            elif isinstance(p, ev.ToolCallFinished | ev.ToolCallFailed):
-                tools.pop(p.call_id, None)
-            elif isinstance(p, ev.RunStarted):
-                runs[p.run_id] = e.id
-            elif isinstance(p, ev.RunFinished | ev.RunFailed | ev.RunCancelled | ev.RunTimedOut):
-                runs.pop(p.run_id, None)
-            elif isinstance(p, ev.PermissionRequested):
-                requests[p.request_id] = (e.id, p)
-            elif isinstance(p, ev.PermissionDecided):
-                requests.pop(p.request_id, None)
-        for start, model in models.values():
-            self._append(
-                sid,
-                ev.ModelCallFailed(
-                    call_id=model.call_id,
-                    provider=model.provider,
-                    model=model.model,
-                    role=model.role,
-                    error=reason,
-                ),
-                Actor.SYSTEM,
-                start,
-            )
-        for run_id, start in runs.items():
-            self._append(sid, ev.RunCancelled(run_id=run_id), Actor.SYSTEM, start)
-        for start, request in requests.values():
-            self._append(
-                sid,
-                ev.PermissionDecided(
-                    request_id=request.request_id,
-                    permission=request.permission,
-                    target=request.target,
-                    granted=False,
-                ),
-                Actor.SYSTEM,
-                start,
-            )
-        if tools:
-            ctx = ToolContext(store=self.store, session_id=sid, permissions=PermissionPolicy())
-            registry = ToolRegistry()
-            for call_id, (start, name) in tools.items():
-                await invoke_by_name(
-                    registry,
-                    name,
-                    {},
-                    ctx,
-                    call_id=call_id,
-                    causation_id=start,
-                    skip_reason=reason,
-                )
+        await recovery.recover_calls(self, sid, events)
 
 
 def is_archived(events: list[ev.Event]) -> bool:

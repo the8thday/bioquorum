@@ -6,6 +6,7 @@ from sqlalchemy.engine import Connection
 from bioquorum.core import events as ev
 from bioquorum.core.candidates import normalized_measure
 from bioquorum.core.enums import Actor, PermissionClass
+from bioquorum.core.hashing import code_hash
 from bioquorum.core.measured import independent_locations, normalized_method, within_tolerance
 from bioquorum.storage import db
 from bioquorum.storage.candidates import checked_material, successful_run
@@ -146,15 +147,16 @@ def _review(records: LedgerRecords, p: ev.MeasuredAttributionReviewed) -> None:
             raise ValueError("This imported measurement was excluded")
         fields = {"attribution_status": "excluded" if d.action == "exclude" else "confirmed"}
         if d.action == "correct":
-            candidate = d.candidate_id or records.resolve(row["candidate_id"])
             reset_location = bool(d.candidate_id or d.construct_id or d.batch_id)
-            fields.update(
-                records.target(
-                    candidate,
-                    d.construct_id if reset_location else row["construct_id"],
-                    d.batch_id if reset_location else row["batch_id"],
+            # V1 always resolved the owner, even when correcting only the property.
+            if reset_location or records.event.schema_version == 1:
+                fields.update(
+                    records.target(
+                        d.candidate_id or records.resolve(row["candidate_id"]),
+                        d.construct_id if reset_location else row["construct_id"],
+                        d.batch_id if reset_location else row["batch_id"],
+                    )
                 )
-            )
             fields["property_name"] = d.property_name or row["property_name"]
             if attribution_basis({**row, **fields}) != attribution_basis(row):
                 fields["assignment_revision"] = records.event.id
@@ -218,6 +220,16 @@ def _recalculation(records: LedgerRecords, p: ev.MeasuredRecalculationLinked) ->
     value = results[0]
     unit = value.get("unit") or "unknown"
     matched = within_tolerance(row, value["value"], unit, p.tolerance, p.tolerance_unit)
+    # Only an independently checked, tool-issued result can substantiate the link.
+    reduction = run.payload.get("reduction")
+    if reduction and not (
+        reduction["input_hash"] == raw["hash"]
+        and start.get("input_paths") == [reduction["input_path"]]
+        and len(start["inputs"]) == 1
+        and reduction["code_hash"] == start["code_hash"] == code_hash(start["code"])
+        and reduction["output"] == value
+    ):
+        reduction = None
     link = dict(
         raw_material_version_id=p.raw_material_version_id,
         raw_hash=raw["hash"],
@@ -232,6 +244,8 @@ def _recalculation(records: LedgerRecords, p: ev.MeasuredRecalculationLinked) ->
         basis=attribution_basis(row),
         event_id=records.event.id,
     )
+    if reduction:
+        link["reduction"] = reduction
     prior = [
         v
         for v in row.get("recalculations", [])

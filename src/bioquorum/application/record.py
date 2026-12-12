@@ -274,7 +274,10 @@ def snapshot(controls: ResearchControls, sid: str, *, turn_limit: int | None = N
         elif isinstance(p, ev.TurnFinished) and p.turn_id in turns:
             error_code = None
             if p.outcome == "failed":
-                error_code = "policy_denied" if p.error in policy_errors else "research_failed"
+                # Only legacy turns lack a structured failure category.
+                error_code = p.error_code or (
+                    "policy_denied" if p.error in policy_errors else "research_failed"
+                )
             turns[p.turn_id].update(status=p.outcome, error=p.error, error_code=error_code)
         elif isinstance(p, ev.ErrorOccurred) and p.policy_violation:
             policy_errors.add(p.error)

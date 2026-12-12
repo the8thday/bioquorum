@@ -2,9 +2,7 @@
 
 import asyncio
 import json
-import re
 from collections import defaultdict
-from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -15,13 +13,18 @@ from bioquorum.core.candidates import Label, LedgerRevisionConflictError
 from bioquorum.core.enums import Actor, Classification, PermissionClass
 from bioquorum.core.hashing import canonical_json, sha256_bytes
 from bioquorum.core.ids import new_id
-from bioquorum.core.measured import FiniteNumber, ImportedMeasurement, ReportMode
+from bioquorum.core.measured import (
+    FiniteNumber,
+    ImportedMeasurement,
+    ReportMode,
+    parse_measurement_number,
+)
 from bioquorum.policy.classification import allows
 from bioquorum.provenance.bundle_credentials import check_recordable_json
 from bioquorum.storage import candidates, programs
 from bioquorum.tools.context import ToolContext
 from bioquorum.tools.measured_pdf import pdf_pages, verify_excerpt
-from bioquorum.tools.measured_tables import Row, column_letters, read_table
+from bioquorum.tools.measured_tables import ExcelNumber, Row, column_letters, read_table
 from bioquorum.tools.spec import ToolResult, ToolSpec
 
 TARGET = "measured-report:pdf-proposal"
@@ -116,24 +119,6 @@ def _receipt(batch: dict) -> ToolResult:
     )
 
 
-def _number(raw: str) -> int | float:
-    if (
-        not re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", raw)
-        or len(raw) > 80
-    ):
-        raise ValueError("Value is not a finite unqualified decimal")
-    try:
-        parsed = Decimal(raw)
-    except InvalidOperation:
-        raise ValueError("Value is outside the supported numeric range") from None
-    if "e" not in raw.lower() and "." not in raw:
-        return int(raw)
-    value = float(parsed)
-    if not parsed.is_finite() or Decimal(str(value)) != parsed:
-        raise ValueError("Numeric value cannot be stored without changing its digits")
-    return value
-
-
 def _identity(ledger: dict):
     ids = {row["id"]: row["resolved_id"] for row in ledger["candidates"]}
     aliases: dict[str, set[str]] = defaultdict(set)
@@ -174,7 +159,7 @@ def _table_rows(
     if not rows:
         raise ValueError("The table contains no header")
     _, names = rows[0]
-    headers = [v.strip() if v is not None else "" for v in names]
+    headers = [v.strip() if isinstance(v, str) else "" for v in names]
     indices = {}
     for role, column in mapping["columns"].items():
         if headers.count(column) != 1:
@@ -193,6 +178,8 @@ def _table_rows(
                 value = cells[index] if index < len(cells) else ""
                 if value is None:
                     raise ValueError("Mapped cell contains a formula or unsupported Excel type")
+                if isinstance(value, ExcelNumber):
+                    value = value.for_field(role)
                 fields[role] = value.strip()
             construct, batch = fields.get("construct") or None, fields.get("batch") or None
             cid = resolve(fields["candidate"], construct, batch)
@@ -202,7 +189,7 @@ def _table_rows(
                 construct_id=construct,
                 batch_id=batch,
                 property_name=fields["property"],
-                value=_number(fields["value"]),
+                value=parse_measurement_number(fields["value"]),
                 unit=fields["unit"],
                 method=fields["method"],
                 conditions=fields.get("conditions", ""),

@@ -13,6 +13,7 @@ from bioquorum.provenance.bundle_credentials import check_recordable_json
 from bioquorum.review.binding import render
 from bioquorum.review.evidence import DeclaredValue, Evidence
 from bioquorum.storage.events import EventStore
+from bioquorum.storage.hypotheses import child_history_before
 
 
 def _arm_row(
@@ -20,13 +21,12 @@ def _arm_row(
     plan: ev.ComparisonPlanned,
     arm: int,
     opening: ev.Event | None,
-    finished: ev.ComparisonArmFinished | None,
+    closing: ev.Event | None,
     *,
     history: list[ev.Event] | None = None,
 ) -> dict:
     spec, source = plan.spec, plan.source
     variant = spec.variants[arm - 1] if arm else None
-    expected = variant_code(source.code, source.language, variant) if variant else source.code
     row: dict[str, Any] = dict(
         arm=arm,
         label=variant.label if variant else "Baseline",
@@ -53,6 +53,8 @@ def _arm_row(
         return row
     started = ev.ComparisonArmStarted.model_validate(opening.payload)
     row.update(status="running", session_id=started.session_id, attempt_id=started.attempt_id)
+    if closing and history is None:
+        history = child_history_before(store.db, started.session_id, closing.id)
     if history is None:
         history = store.read(
             started.session_id,
@@ -80,8 +82,9 @@ def _arm_row(
         and isinstance(p := event.parsed(), ev.RunStarted)
     }
     row["execution_runs"] = len(runs)
-    if not finished:
+    if not closing:
         return row
+    finished = ev.ComparisonArmFinished.model_validate(closing.payload)
     row["elapsed_s"] = finished.elapsed_s
     failure = next(
         (
@@ -141,6 +144,13 @@ def _arm_row(
         row["reason"] = "The selected run has no completed measurement."
         return row
     row["values"] = [v.model_dump(mode="json") for v in terminal.values]
+    try:
+        expected = variant_code(source.code, source.language, variant) if variant else source.code
+    except ValueError:
+        # A plan accepted by an older reader must remain inspectable, including
+        # its original run and denominator, without endorsing an ambiguous edit.
+        row.update(status="uninformative", reason="The parameter change cannot be verified.")
+        return row
     if (
         run.synthetic
         or run.isolation not in ("seatbelt", "bwrap")
@@ -176,13 +186,14 @@ def _arm_row(
 
 def frozen_arm_evidence(
     store: EventStore, events: list[ev.Event], sources: dict[str, dict]
-) -> None:
-    """Expose only outcomes and child measurements available when each arm was closed."""
-    from bioquorum.storage.hypotheses import child_history_before
-
-    plans: dict[str, tuple[ev.ComparisonPlanned, ev.Event, int | float | None]] = {}
-    openings: dict[str, ev.Event] = {}
-    baseline: dict[str, dict] = {}
+) -> dict[str, tuple[ev.Event, set[str]]]:
+    """Enrich evidence and identify the exact child measurements public at arm closure."""
+    results: dict[str, tuple[ev.Event, set[str]]] = {}
+    plans: dict[
+        tuple[str | None, str], tuple[ev.ComparisonPlanned, ev.Event, int | float | None]
+    ] = {}
+    openings: dict[tuple[str | None, str, int], ev.Event] = {}
+    baseline: dict[tuple[str | None, str], dict] = {}
     values: dict[tuple[str, str], int | float] = {}
     for event in events:
         payload = event.payload
@@ -192,19 +203,20 @@ def frozen_arm_evidence(
                     values[(payload["run_id"], item["name"])] = item["value"]
         elif event.type == "comparison_planned":
             plan = ev.ComparisonPlanned.model_validate(payload)
-            plans[plan.comparison_id] = (
+            plans[event.session_id, plan.comparison_id] = (
                 plan,
                 event,
                 values.get((plan.spec.run_id, plan.spec.metric)),
             )
         elif event.type == "comparison_arm_started":
-            openings[payload["attempt_id"]] = event
+            openings[event.session_id, payload["comparison_id"], payload["arm"]] = event
         elif event.type == "comparison_arm_finished" and event.id in sources:
             finished = ev.ComparisonArmFinished.model_validate(payload)
-            info = plans.get(finished.comparison_id)
-            opening = openings.get(finished.attempt_id)
+            key = event.session_id, finished.comparison_id
+            info = plans.get(key)
+            opening = openings.get((*key, finished.arm))
             details = sources[event.id]["details"]
-            if not info or not opening:
+            if not info or not opening or opening.payload["attempt_id"] != finished.attempt_id:
                 details.update(
                     status="unavailable", reason="The frozen plan or child session is missing."
                 )
@@ -212,12 +224,12 @@ def frozen_arm_evidence(
             plan, planned, original = info
             child = opening.payload["session_id"]
             prefix = child_history_before(store.db, child, event.id)
-            row = _arm_row(store, plan, finished.arm, opening, finished, history=prefix)
+            row = _arm_row(store, plan, finished.arm, opening, event, history=prefix)
             if original is not None:
                 rows: list[dict] = [
                     {"status": "unavailable"} for _ in range(len(plan.spec.variants) + 1)
                 ]
-                rows[0] = dict(baseline.get(plan.comparison_id, rows[0]))
+                rows[0] = dict(baseline.get(key, rows[0]))
                 rows[finished.arm] = row
                 _interpret(plan.spec, rows, original)
             elif row["status"] in ("measured", "baseline"):
@@ -225,8 +237,6 @@ def frozen_arm_evidence(
                     status="unavailable",
                     reason="The original measurement was outside the frozen evidence window.",
                 )
-            if finished.arm == 0:
-                baseline[plan.comparison_id] = row
             details.update(
                 plan_event_id=planned.id,
                 run_session_id=child,
@@ -245,8 +255,19 @@ def frozen_arm_evidence(
                 ),
                 None,
             )
-            if terminal:
+            if terminal and row["value"] is not None:
                 details["run_event_id"] = terminal.id
+                variants = plan.spec.variants
+                if finished.arm:
+                    variants = [variants[finished.arm - 1]]
+                names = {plan.spec.metric}
+                names.update(v.discriminator for v in variants if v.discriminator)
+                results[terminal.id] = terminal, names
+                if finished.arm and baseline.get(key, {}).get("run_event_id"):
+                    details["baseline_run_event_id"] = baseline[key]["run_event_id"]
+            if finished.arm == 0:
+                baseline[key] = {**row, "run_event_id": details.get("run_event_id")}
+    return results
 
 
 def _interpret(spec: ComparisonSpec, rows: list[dict], original: int | float) -> None:
@@ -286,6 +307,11 @@ def _interpret(spec: ComparisonSpec, rows: list[dict], original: int | float) ->
                 row.update(
                     status="stable", reason="The discriminator changed and the decision held."
                 )
+        elif row["value"] == base["value"]:
+            row.update(
+                status="uninformative",
+                reason="The measurement is unchanged and no discriminator was specified.",
+            )
         else:
             row.update(
                 status="stable", reason="The decision held for this tested parameter change."
@@ -325,7 +351,7 @@ def _record(store: EventStore, sid: str, history: list[ev.Event], event: ev.Even
     related: set[str] = set()
     prior: list[str] = []
     starts: dict[int, ev.Event] = {}
-    ends: dict[int, ev.ComparisonArmFinished] = {}
+    ends: dict[int, ev.Event] = {}
     for item in history:
         if item.type not in (
             "run_started",
@@ -353,7 +379,7 @@ def _record(store: EventStore, sid: str, history: list[ev.Event], event: ev.Even
             starts[p.arm] = item
         elif isinstance(p, ev.ComparisonArmFinished):
             if p.comparison_id == plan.comparison_id:
-                ends[p.arm] = p
+                ends[p.arm] = item
             elif (
                 item.seq < event.seq and p.comparison_id in related and p.comparison_id not in prior
             ):
@@ -377,8 +403,9 @@ def _record(store: EventStore, sid: str, history: list[ev.Event], event: ev.Even
             "unavailable",
         )
     }
-    unknown = sum(p.elapsed_s is None for p in ends.values())
-    known = sum(p.elapsed_s or 0.0 for p in ends.values())
+    durations = [e.payload.get("elapsed_s") for e in ends.values()]
+    unknown = durations.count(None)
+    known = sum(seconds for seconds in durations if seconds is not None)
     result = dict(
         format_version=1,
         comparison_id=plan.comparison_id,

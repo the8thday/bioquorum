@@ -69,7 +69,7 @@ function Intro({start}: {start: () => void}) {
     <button className="quiet" onClick={start}>Try the metformin example <Icon name="arrow"/></button></div></article>;
 }
 
-interface Selection {project: Project; id: string; fill: boolean; draft?:string}
+interface Selection {project: Project; id: string; fill: boolean; draft?:string; draftKey?:number}
 function updateURL(id: string, home = false, leaveLine = false) {
   const url = new URL(location.href);
   if (leaveLine) {url.searchParams.delete("view"); url.hash="";}
@@ -110,14 +110,17 @@ export function App() {
     }).catch(e => { if (!controller.signal.aborted) setError(errorMessage(e)); });
     return () => controller.abort();
   }, []);
-  async function select(id: string, fill = false, home = false, draft?:string, leaveLine = false) {
+  async function select(id: string, fill = false, home: boolean | "new" = false, draft?:string, leaveLine = false) {
     const version = ++navigation.current;
     const project = await request<Project>("/api/sessions");
     if (version !== navigation.current) return;
     if (!id && !home) id = project.sessions[0]?.id ?? "";
     const all = [...project.sessions, ...(project.archived_sessions ?? [])];
     if (id && !all.some(s => s.id === id)) throw new Error("Session not found");
-    updateURL(id,home,leaveLine); setSelection({id, project, fill, draft});
+    updateURL(id,Boolean(home),leaveLine);
+    // Only an explicit new draft should discard the pending upload session and tool mode.
+    setSelection(current => ({id, project, fill, draft,
+      draftKey: home === "new" ? version : id ? undefined : current?.draftKey}));
     requestAnimationFrame(() => document.getElementById("session-name")?.focus());
   }
   useEffect(() => {
@@ -126,10 +129,13 @@ export function App() {
     return () => window.removeEventListener("focus", focus);
   }, [refreshProject]);
   if (!selection) return <main><p role="status">{error || "Loading…"}</p></main>;
-  return <Session key={selection.id} layout={layout} {...selection} refreshProject={refreshProject} select={select} prefs={prefs} setPrefs={setPrefs}/>;
+  return <Session key={selection.id || "draft-"+selection.draftKey} layout={layout} {...selection} refreshProject={refreshProject} select={select} prefs={prefs} setPrefs={setPrefs}/>;
 }
 
-function Session({id, project, fill, draft, select, refreshProject, prefs, setPrefs,layout}: Selection & {refreshProject: () => Promise<void>; layout:ReturnType<typeof useSidebarLayout>;prefs: Preferences; setPrefs: (value: Preferences) => void; select: (id: string, fill?: boolean,home?:boolean, draft?:string, leaveLine?:boolean) => Promise<void>}) {
+function Session({id, project, fill, draft, draftKey, select, refreshProject, prefs, setPrefs,layout}: Selection & {refreshProject: () => Promise<void>; layout:ReturnType<typeof useSidebarLayout>;prefs: Preferences; setPrefs: (value: Preferences) => void; select: (id: string, fill?: boolean,home?:boolean | "new", draft?:string, leaveLine?:boolean) => Promise<void>}) {
+  useEffect(() => {
+    if (!id && draftKey) document.getElementById("question")?.focus();
+  }, [id, draftKey]);
   const base = id ? sessionPath(id) : "";
   const {record, refresh, earlier, full, connection, progress, error} = useRecord(base, refreshProject);
   const transcript = useRef<HTMLDivElement>(null);
@@ -283,9 +289,7 @@ function Session({id, project, fill, draft, select, refreshProject, prefs, setPr
       void create("Metformin evidence", false, true).catch(report);
       return;
     }
-    void select("", false, true).then(() => {
-      requestAnimationFrame(() => document.getElementById("question")?.focus());
-    }).catch(report);
+    void select("", false, "new").catch(report);
   }
   async function start() {
     if (!project.example) return startNewSession();
